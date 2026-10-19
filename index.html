@@ -548,6 +548,27 @@ button.bar:hover .track{outline:2px solid var(--line)}
 .row-daymemo{font-size:13px;color:var(--warn);background:var(--warn-soft);padding:3px 8px;border-radius:8px;overflow-wrap:anywhere;justify-self:start}
 .day-memo-view{background:var(--warn-soft);padding:10px 12px;border-radius:12px}
 .actions .btn{white-space:nowrap;padding:0 12px}
+
+/* 일기 달력 */
+.dcal{padding:12px 10px;margin-bottom:12px}
+.dc-head,.dc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.dc-head span{font-size:12px;font-weight:700;color:var(--muted);padding-bottom:4px}
+.dc-head span:first-child{color:inherit}
+.dc-cell{min-height:62px;border-radius:12px;display:grid;grid-template-rows:auto 1fr auto;justify-items:center;padding:4px 0;gap:0;background:var(--bg)}
+.dc-cell.out{visibility:hidden}
+.dc-cell:disabled{opacity:.35;cursor:default}
+.dc-cell.is-today{box-shadow:inset 0 0 0 2px var(--ink)}
+.dc-cell.has-mine{background:var(--a-soft)}
+.dc-num{font-size:12px;font-weight:700}
+.dc-mood{font-size:20px;line-height:1.2;min-height:24px}
+.dc-marks{display:flex;gap:1px;font-size:11px;min-height:14px}
+.dc-marks i{font-style:normal}
+.dc-p.new{background:var(--b);border-radius:6px;padding:0 2px}
+.dc-legend{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:center;font-size:12px;color:var(--muted);margin-top:10px}
+.dd-sec{display:grid;gap:8px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.dd-sec:last-child{border-bottom:0}
+.dd-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700}
+.dd-sec .th-row.them{background:var(--b-soft)}.dd-sec .th-row.me{background:var(--a-soft)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
@@ -2469,6 +2490,56 @@ function renderShare() {
     ${done.length ? `<h2 class="h2">📗 다 읽은 책 <span class="count">${done.length}</span></h2><div class="grid-2">${done.map(bookCard).join("")}</div>` : ""}`;
 }
 
+/* 일기 달력 */
+function diaryCalendar(m) {
+  const t = todayStr(), g0 = weekStart(monthStart(m)), g1 = addDays(weekStart(monthEnd(m)), 6);
+  const all = diaryList(), cells = [];
+  for (let d = g0; d <= g1; d = addDays(d, 1)) {
+    const out = d.slice(0, 7) !== m.slice(0, 7), mine = all.find(x => x.date === d && x.by === S.me), theirs = all.find(x => x.date === d && x.by === P());
+    const th = !!(S.thanks[`${d}_a`] || S.thanks[`${d}_b`]);
+    const isNew = theirs && isNewBy("diary", theirs.at, theirs.by);
+    cells.push(`<button class="dc-cell ${out ? "out" : ""} ${d === t ? "is-today" : ""} ${mine ? "has-mine" : ""}" data-act="diary-day" data-v="${d}" ${d > t || out ? "disabled" : ""}
+      aria-label="${fmtDate(d)}${mine ? ", 내 일기 있음" : ""}${theirs ? `, ${prof(P()).name} 일기 있음` : ""}${th ? ", 감사 있음" : ""}">
+      <span class="dc-num">${parseD(d).getDate()}</span>
+      <span class="dc-mood">${mine ? (mine.mood || "✏️") : ""}</span>
+      <span class="dc-marks">${theirs ? `<i class="dc-p ${isNew ? "new" : ""}" title="${esc(prof(P()).name)} 일기">${esc(prof(P()).avatar)}</i>` : ""}${th ? `<i title="감사">💌</i>` : ""}</span>
+    </button>`);
+  }
+  const cnt = all.filter(x => x.by === S.me && x.date.slice(0, 7) === m.slice(0, 7)).length;
+  return `<section class="card dcal" aria-label="일기 달력">
+    <div class="dc-head">${["월", "화", "수", "목", "금", "토", "일"].map(w => `<span>${w}</span>`).join("")}</div>
+    <div class="dc-grid">${cells.join("")}</div>
+    <div class="dc-legend"><span>이번 달 내 일기 <b>${cnt}</b>편</span><span>😊 내 기분</span><span>${esc(prof(P()).avatar)} ${esc(prof(P()).name)} 일기</span><span>💌 감사</span></div>
+  </section>`;
+}
+function diaryDaySheet(d) {
+  const all = diaryList(), mine = all.find(x => x.date === d && x.by === S.me), theirs = all.find(x => x.date === d && x.by === P());
+  const tm = S.thanks[`${d}_${S.me}`], tp = S.thanks[`${d}_${P()}`];
+  const moodName = e => MOODS.find(m => m[0] === e)?.[1] || "";
+  openSheet(fmtDate(d), `<div class="detail">
+    <section class="dd-sec">
+      <div class="dd-h">${whoChip(S.me)}${mine ? `${mine.mood ? `<span class="tag">${mine.mood} ${moodName(mine.mood)}</span>` : ""}${mine.shared ? `<span class="tag">${ic("eye", "sm")}공유</span>` : `<span class="tag">${ic("lock", "sm")}나만</span>`}` : ""}</div>
+      ${mine ? `<div class="diary-full">${esc(mine.text)}</div><button class="btn ghost block" id="dd-edit">${ic("edit", "sm")}이 날 일기 고치기</button>`
+        : `<button class="btn primary block" id="dd-edit">${ic("edit")}이 날 일기 쓰기</button>`}
+    </section>
+    <section class="dd-sec">
+      <div class="dd-h">${whoChip(P())}${theirs?.mood ? `<span class="tag">${theirs.mood} ${moodName(theirs.mood)}</span>` : ""}</div>
+      ${theirs ? `<div class="diary-full">${esc(theirs.text)}</div>${reactBar({ src: "diary", id: theirs.key, title: `${fmtShort(d)} 일기` })}`
+        : `<div class="empty">${esc(prof(P()).name)}님이 보여준 일기가 없어요.</div>`}
+    </section>
+    <section class="dd-sec">
+      <div class="dd-h">💌 이 날의 감사</div>
+      ${tp ? `<div class="th-row them"><span class="th-who">${esc(prof(P()).avatar)} ${esc(prof(P()).name)} → 나</span><span class="th-text">“${esc(tp.text)}”</span></div>` : ""}
+      ${tm ? `<button class="th-row me" id="dd-thanks"><span class="th-who">${esc(prof(S.me).avatar)} 나 → ${esc(prof(P()).name)}</span><span class="th-text">“${esc(tm.text)}”</span></button>`
+        : `<button class="btn ghost block" id="dd-thanks">${ic("heart", "sm")}${esc(prof(P()).name)}님에게 고마운 점 남기기</button>`}
+    </section>
+  </div>`, root => {
+    bindReact(root);
+    $("#dd-edit", root).addEventListener("click", () => { closeSheet(); diarySheet(d); });
+    $("#dd-thanks", root).addEventListener("click", () => { closeSheet(); thanksSheet(d); });
+  });
+}
+
 function renderDiary(head = "") {
   const f = S.diaryFilter || "all", m = S.diaryMonth || monthStart(todayStr());
   const all = diaryList().filter(x => x.date.slice(0, 7) === m.slice(0, 7)).filter(x => f === "all" || (f === "me" ? x.by === S.me : f === "partner" ? x.by === P() : true));
@@ -2483,6 +2554,7 @@ function renderDiary(head = "") {
     ${mineToday ? "" : `<button class="card diary-cta" data-act="diary">${ic("edit")}<span><b>오늘 일기 쓰기</b><span class="small">기분 하나, 한 줄이라도 좋아요</span></span>${ic("right")}</button>`}
     <div class="month-nav"><button class="arrow" data-act="dmonth" data-v="-1" aria-label="지난달">${ic("left")}</button><span class="mn-label">${x.getFullYear()}년 ${x.getMonth() + 1}월</span>
       <button class="arrow" data-act="dmonth" data-v="1" aria-label="다음 달" ${canNext ? "" : "disabled"}>${ic("right")}</button></div>
+    ${diaryCalendar(m)}
     <div class="chips" role="group" aria-label="보기">
       ${[["all", "전체"], ["me", `${prof(S.me).avatar} 내 일기`], ["partner", `${prof(P()).avatar} ${prof(P()).name} 일기`], ["thanks", "💌 감사만"]].map(([k, l]) => `<button class="chip" data-act="dfilter" data-v="${k}" aria-pressed="${f === k}">${esc(l)}</button>`).join("")}
     </div>
@@ -2665,6 +2737,7 @@ document.addEventListener("click", async e => {
     case "book-open": bookDetail(id); break;
     case "rl-edit": readLogSheet(b.dataset.book, id); break;
     case "rl-react": rlReact(b.dataset.book, id); break;
+    case "diary-day": diaryDaySheet(v); break;
     case "diary-open": { const x = diaryList().find(e => e.key === b.dataset.key); if (x) diaryRead(x); break; }
     case "thanks": thanksSheet(b.dataset.d); break;
     case "dfilter": S.diaryFilter = v; render(); break;
