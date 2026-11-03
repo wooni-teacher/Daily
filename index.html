@@ -605,6 +605,8 @@ button.bar:hover .track{outline:2px solid var(--line)}
 .cap-body{background:var(--warn-soft);padding:14px;border-radius:14px}
 .rec-seg button{position:relative;white-space:nowrap}
 .rec-seg .seg-badge{position:absolute;top:-6px;right:-4px;margin:0}
+.sheet textarea.input{overflow:hidden;resize:none}
+.my-react{background:var(--b-soft);color:var(--ink)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
@@ -1720,6 +1722,10 @@ function openSheet(title, html, mount) {
   sheetCleanup = () => document.removeEventListener("keydown", onKey);
   document.body.style.overflow = "hidden";
   mount?.(back);
+  back.querySelectorAll("textarea").forEach(ta => {
+    const fit = () => { ta.style.height = "auto"; ta.style.height = Math.max(ta.scrollHeight + 4, ta.offsetHeight > 0 ? 0 : 0) + "px"; };
+    ta.addEventListener("input", fit); requestAnimationFrame(fit);
+  });
 }
 function closeSheet() { $("#sheet-root").innerHTML = ""; document.body.style.overflow = ""; sheetCleanup?.(); sheetCleanup = null; }
 
@@ -2213,13 +2219,12 @@ function diarySheet(date) {
   });
 }
 function diaryRead(x) {
-  if (x.by === S.me) return diarySheet(x.date);
-  const it = { src: "diary", id: x.key, title: `${fmtShort(x.date)} 일기` };
-  openSheet(`${esc(prof(x.by).name)}님의 일기`, `<div class="detail">
-    <div class="row-meta">${whoChip(x.by)}<span class="tag">${fmtDate(x.date)}</span>${x.mood ? `<span class="tag">${x.mood} ${MOODS.find(m => m[0] === x.mood)?.[1] || ""}</span>` : ""}</div>
+  const mine = x.by === S.me, it = { src: "diary", id: x.key, title: `${fmtShort(x.date)} 일기` };
+  openSheet(mine ? `${fmtShort(x.date)} 내 일기` : `${esc(prof(x.by).name)}님의 일기`, `<div class="detail">
+    <div class="row-meta">${whoChip(x.by)}<span class="tag">${fmtDate(x.date)}</span>${x.mood ? `<span class="tag">${x.mood} ${MOODS.find(m => m[0] === x.mood)?.[1] || ""}</span>` : ""}${mine ? (x.shared ? `<span class="tag">${ic("eye", "sm")}공유</span>` : `<span class="tag">${ic("lock", "sm")}나만</span>`) : ""}</div>
     <div class="diary-full">${esc(x.text)}</div>
-    ${reactBar(it)}
-  </div>`, root => bindReact(root));
+    ${mine ? `${x.shared ? myReactions(it) : ""}${editBtn("rd-edit")}` : reactBar(it)}
+  </div>`, root => { bindReact(root); $("#rd-edit", root)?.addEventListener("click", () => { closeSheet(); diarySheet(x.date); }); });
 }
 
 /* 감사: 하루에 한 사람당 한 가지, 서로에게 */
@@ -2351,16 +2356,23 @@ function qtSheet(id, preset) {
     if (cur) armDelete($("#qt-del", root), async () => { if (await save(() => store.remove(`qt/${id}`), "삭제했어요.")) closeSheet(); });
   });
 }
+/* 내 글 보기 화면: 받은 반응 표시 + 고치기 버튼 */
+function myReactions(it) {
+  const r = S.reactions[reactKey(it)]?.[P()];
+  return r ? `<div class="note my-react"><span>${esc(prof(P()).avatar)} ${esc(prof(P()).name)}님이 ${r} 반응을 남겼어요</span></div>` : "";
+}
+const editBtn = (id, label = "고치기") => `<button class="btn primary block" id="${id}">${ic("edit")}${label}</button>`;
+
 function qtRead(id) {
   const x = S.qt[id]; if (!x) return;
-  if (x.by === S.me) return qtSheet(id);
+  const mine = x.by === S.me;
   openSheet(esc(qtRef(x)), `<div class="detail">
     <div class="row-meta">${whoChip(x.by)}<span class="tag">${fmtDate(x.date)}</span></div>
     ${x.verse ? `<blockquote class="qt-verse">${esc(x.verse)}</blockquote>` : ""}
     <div><div class="lbl small">묵상</div><div class="diary-full">${esc(x.text)}</div></div>
     ${x.apply ? `<div><div class="lbl small">적용·기도</div><div class="diary-full">${esc(x.apply)}</div></div>` : ""}
-    ${reactBar({ src: "qt", id, title: qtRef(x) }, QT_REACTS)}
-  </div>`, root => bindReact(root));
+    ${mine ? `${myReactions({ src: "qt", id })}${editBtn("rd-edit")}` : reactBar({ src: "qt", id, title: qtRef(x) }, QT_REACTS)}
+  </div>`, root => { bindReact(root); $("#rd-edit", root)?.addEventListener("click", () => { closeSheet(); qtSheet(id); }); });
 }
 
 /* 독서 */
@@ -2634,7 +2646,7 @@ function likeSheet(id, preset = {}) {
 }
 function likeItem(x) {
   const [emo, cn] = LIKE_CATS[x.cat] || LIKE_CATS.etc, mine = x.by === S.me;
-  return `<button class="lk-item ${x.kind}" data-act="${mine ? "like-edit" : "like-react"}" data-id="${x.id}">
+  return `<button class="lk-item ${x.kind}" data-act="like-react" data-id="${x.id}">
     <span class="lk-emo" aria-hidden="true">${emo}</span>
     <span class="lk-body"><b>${newPill(isNewBy("likes", x.at, x.by))}${esc(x.text)}</b>${x.note ? `<span class="small">${esc(x.note)}</span>` : ""}
       <span class="lk-meta">${cn}${x.by !== x.about ? ` · ${esc(prof(x.by).name)}님이 적음` : ""}${reactChips({ src: "like", id: x.id })}</span></span>
@@ -2662,10 +2674,11 @@ function renderLikes(head) {
 function likeReact(id) {
   const x = S.likes[id]; if (!x) return;
   const [emo, cn] = LIKE_CATS[x.cat] || LIKE_CATS.etc;
-  openSheet(`${esc(prof(x.about).name)}님의 ${x.kind === "like" ? "좋아하는 것" : "싫어하는 것"}`, `<div class="detail">
+  const mine = x.by === S.me;
+  openSheet(`${x.about === S.me ? "내" : esc(prof(x.about).name) + "님의"} ${x.kind === "like" ? "좋아하는 것" : "싫어하는 것"}`, `<div class="detail">
     <div class="row-meta">${whoChip(x.by)}<span class="tag">${emo} ${cn}</span></div>
     <div class="diary-full" style="font-size:20px"><b>${esc(x.text)}</b></div>${x.note ? `<div class="diary-full">${esc(x.note)}</div>` : ""}
-    ${reactBar({ src: "like", id, title: x.text }, ["❤️", "👍", "😂", "📝", "🙆"])}</div>`, root => bindReact(root));
+    ${mine ? `${myReactions({ src: "like", id })}${editBtn("rd-edit")}` : reactBar({ src: "like", id, title: x.text }, ["❤️", "👍", "😂", "📝", "🙆"])}</div>`, root => { bindReact(root); $("#rd-edit", root)?.addEventListener("click", () => { closeSheet(); likeSheet(id); }); });
 }
 
 /* ========== 타임캡슐 ========== */
