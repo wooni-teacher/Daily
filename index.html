@@ -569,6 +569,42 @@ button.bar:hover .track{outline:2px solid var(--line)}
 .dd-sec:last-child{border-bottom:0}
 .dd-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:700}
 .dd-sec .th-row.them{background:var(--b-soft)}.dd-sec .th-row.me{background:var(--a-soft)}
+
+/* 달력 일·토 색 */
+.dc-head .sun,.ck-cal-head span:first-child{color:var(--b)} .dc-head .sat{color:var(--a)}
+.dc-head span:first-child{color:var(--b)}
+/* 취향 */
+.lk-who{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.lk-who-btn{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface);box-shadow:var(--shadow);text-align:left;border:2px solid transparent}
+.lk-who-btn[aria-pressed="true"].a{border-color:var(--a)} .lk-who-btn[aria-pressed="true"].b{border-color:var(--b)}
+.lk-who-btn span:last-child{display:grid}
+.lk-who-btn small{font-size:12px;color:var(--muted)}
+.lk-cols{display:grid;gap:4px}
+@media (min-width:760px){.lk-cols{grid-template-columns:1fr 1fr;gap:20px}}
+.lk-col{display:grid;gap:8px;align-content:start}
+.lk-item{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;padding:12px;border-radius:14px;background:var(--surface);box-shadow:var(--shadow);border-left:5px solid var(--b)}
+.lk-item.dislike{border-left-color:var(--muted)}
+.lk-emo{font-size:22px;line-height:1.2}
+.lk-body{display:grid;gap:3px;min-width:0}
+.lk-body b{font-size:16px;overflow-wrap:anywhere;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.lk-meta{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:12px;color:var(--muted)}
+.lk-kind button[data-v="like"][aria-pressed="true"]{color:var(--b)}
+/* 타임캡슐 */
+.cap-card{display:grid;gap:8px;margin-bottom:12px;background:var(--warn-soft);box-shadow:none}
+.cap-card .h3{display:flex;align-items:center;gap:8px;font-weight:700}
+.cap-list{display:grid;gap:6px}
+.cap-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 12px;border-radius:12px;background:var(--surface)}
+.cap-item.locked{opacity:.92}
+.cap-item.fresh{box-shadow:0 0 0 2px var(--warn) inset}
+.cap-ico{font-size:24px}
+.cap-body2{flex:1;min-width:0;display:grid}
+.cap-body2 b{overflow-wrap:anywhere}
+.cap-today{margin-bottom:12px;padding:8px;background:var(--warn-soft);box-shadow:none}
+.cap-locked{text-align:center;justify-items:center}
+.cap-lock-ico{font-size:56px}
+.cap-body{background:var(--warn-soft);padding:14px;border-radius:14px}
+.rec-seg button{position:relative;white-space:nowrap}
+.rec-seg .seg-badge{position:absolute;top:-6px;right:-4px;margin:0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
@@ -655,7 +691,7 @@ const S = {
   mode: null,            // 'demo' | 'live'
   code: null, me: "a", uid: null,
   slots: {}, events: {}, plans: {}, goals: {}, logs: {},
-  activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, actReady: false,
+  activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, likes: {}, capsules: {}, actReady: false,
   priv: { events: {}, goals: {}, logs: {}, diary: {} },
   tab: "today", view: "day", sel: todayStr(), filter: "all",
   login: { step: "code", code: "", slots: {}, slot: null, err: "" }
@@ -687,6 +723,10 @@ function makeDemoStore() {
     async set(p, v) { setAt(p, v); flush(); },
     async update(p, obj) { for (const k in obj) setAt((p ? p + "/" : "") + k, obj[k]); flush(); },
     async remove(p) { setAt(p, null); flush(); },
+    async get(p) {                                   // 체험 모드: 타임캡슐 잠금을 서버 규칙처럼 흉내 냄
+      const m = p.match(/^capsuleBody\/(.+)$/); if (m) { const meta = getAt(`capsuleMeta/${m[1]}`); if (meta && Date.now() < meta.openAt) throw new Error("PERMISSION_DENIED"); }
+      return structuredClone(getAt(p) ?? null);
+    },
     newId: localId
   };
 }
@@ -700,6 +740,7 @@ function makeFbStore(base) {
     set: (p, v) => fb.set(r(p), v),
     update: (p, o) => fb.update(r(p), o),
     remove: p => fb.remove(r(p)),
+    get: p => fb.get(r(p)).then(s => s.val()),
     newId: () => fb.push(fb.ref(fb.db, `${base}/_ids`)).key
   };
 }
@@ -735,6 +776,8 @@ function subscribeAll() {
   L("qt", v => (S.qt = v));
   L("books", v => (S.books = v));
   L("bookLogs", v => (S.bookLogs = v));
+  L("likes", v => (S.likes = v));
+  L("capsuleMeta", v => (S.capsules = v));
   L(`private/${S.me}`, v => (S.priv = { events: v.events || {}, goals: v.goals || {}, logs: v.logs || {}, diary: v.diary || {} }));
 }
 
@@ -833,6 +876,16 @@ function sampleData(me, includePartnerOwned) {
     out[`bookLogs/${bk1}/${id()}`] = { by: pt, date: d(-3), pageFrom: 1, pageTo: 46, quote: "빨리 가는 날보다 멀리 보는 날이 더 오래 남는다. (p.31) — 예시 문장", note: "요즘 너무 급하게 살았나 싶었다. 주말엔 같이 천천히 걷고 싶다.", at: now - 70 * H };
     out[`bookLogs/${bk1}/${id()}`] = { by: pt, date: d(-1), pageFrom: 47, pageTo: 92, quote: "", note: "2장은 조금 지루했지만 산책 이야기가 좋았다.", at: now - 20 * H };
     out[`bookLogs/${bk2}/${id()}`] = { by: me, date: d(-2), pageFrom: 1, pageTo: 30, quote: "작은 일을 매일 하는 사람은 결국 큰일을 한다. (p.12) — 예시 문장", note: "영양제 체크하는 것도 이런 거겠지 ㅎㅎ", at: now - 45 * H };
+    // 취향·타임캡슐 예시
+    [[me, "like", "food", "민트초코", "아이스크림은 무조건 민초"], [me, "dislike", "words", "약속 시간 늦는 것", "늦으면 미리 연락해 주기"], [me, "like", "activity", "비 오는 날 산책", ""],
+     [pt, "like", "gift", "손편지", "선물보다 편지가 더 좋아"], [pt, "dislike", "food", "오이", "김밥에서도 빼 주기"], [pt, "like", "place", "바다 보이는 카페", ""]]
+      .forEach(([s, kind, cat, text, note], i) => (out[`likes/${id()}`] = { by: s, about: s, kind, cat, text, note, at: now - (40 + i) * H }));
+    out[`likes/${id()}`] = { by: me, about: pt, kind: "like", cat: "food", text: "떡볶이 (덜 매운 맛)", note: "내가 알게 된 것!", at: now - 30 * H };
+    const cp1 = id(), cp2 = id();
+    out[`capsuleMeta/${cp1}`] = { by: pt, title: "100일 뒤의 우리에게", openDate: d(30), openAt: kstMidnight(d(30)), at: now - 70 * 24 * H };
+    out[`capsuleBody/${cp1}`] = { by: pt, text: "(예시) 열리는 날까지 볼 수 없는 내용이에요." };
+    out[`capsuleMeta/${cp2}`] = { by: me, title: "한 달 전의 내가", openDate: d(0), openAt: kstMidnight(d(0)), at: now - 30 * 24 * H };
+    out[`capsuleBody/${cp2}`] = { by: me, text: "(예시) 한 달 전의 나야! 요즘도 아침에 같이 러닝하고 있지? 대회 날까지 둘이 꼭 완주하자 🏃‍♂️🏃‍♀️" };
     // 일기·감사 예시
     out[`private/${me}/diary/${d(-1)}`] = { text: "퇴근길에 노을이 예뻤다. 내일은 러닝 6km 꼭 하기.\n요즘 잠을 조금 더 자야겠다.", mood: "😌", at: now - 20 * H };
     out[`diary/${me}_${d(-2)}`] = { by: me, date: d(-2), text: "같이 장 보고 집에서 파스타 해 먹은 날. 소스가 좀 짰지만 둘 다 웃었다 🍝", mood: "🥰", at: now - 44 * H };
@@ -887,9 +940,11 @@ function repeatLabel(r) {
   return REPEATS[r.freq];
 }
 const monthStart = d => d.slice(0, 8) + "01";
+const sunStart = s => { const d = parseD(s); d.setDate(d.getDate() - d.getDay()); return ds(d); };   // 달력용: 일요일 시작
+const SUN_HEAD = ["일", "월", "화", "수", "목", "금", "토"];
 const monthEnd = d => { const x = parseD(monthStart(d)); x.setMonth(x.getMonth() + 1); x.setDate(0); return ds(x); };
 function itemWindow() {
-  const g0 = weekStart(monthStart(S.sel)), g1 = addDays(weekStart(monthEnd(S.sel)), 6);
+  const g0 = sunStart(monthStart(S.sel)), g1 = addDays(sunStart(monthEnd(S.sel)), 6);
   const a = [todayStr(), g0].sort()[0], b = [todayStr(), g1].sort()[1];
   return [addDays(a, -42), addDays(b, 21)];
 }
@@ -996,7 +1051,7 @@ function render() {
   if (!S.mode) { app.innerHTML = renderStart(); afterStart(); $("#fab-slot")?.remove(); return; }
   const y = window.scrollY;
   const screens = { today: renderToday, schedule: renderSchedule, goals: renderGoals, share: renderShare };
-  const fabLabel = { today: "일정 추가", schedule: "일정 추가", goals: "목표 추가", share: { diary: myDiary(todayStr()) ? "오늘 일기 고치기" : "일기 쓰기", qt: "큐티 쓰기", book: "독서 기록" }[S.shareSeg || "diary"] }[S.tab];
+  const fabLabel = { today: "일정 추가", schedule: "일정 추가", goals: "목표 추가", share: { diary: myDiary(todayStr()) ? "오늘 일기 고치기" : "일기 쓰기", qt: "큐티 쓰기", book: "독서 기록", likes: "취향 기록" }[S.shareSeg || "diary"] }[S.tab];
   const pc = pendingCount(), rc = S.mode ? REC_SECS.reduce((n, x) => n + (S.tab === "share" && (S.shareSeg || "diary") === x ? 0 : newCount(x)), 0) : 0;
   app.innerHTML = `
     <header class="top"><div class="top-in">
@@ -1104,6 +1159,7 @@ function renderToday() {
         ${coupleHero()}
         ${newsCard()}
         ${todayChecks()}
+        ${todayCapsules()}
         ${thanksCard()}
         <section class="card next-card" aria-label="다음 일정">
           <div class="next-label">${ic("clock", "sm")}다음 일정${next ? `<span class="rel">${relTime(next.time)}</span>` : ""}</div>
@@ -1147,7 +1203,7 @@ function dayListHTML(all, d) {
 
 function monthHTML(all) {
   const t = todayStr(), m0 = monthStart(S.sel), m1 = monthEnd(S.sel);
-  const g0 = weekStart(m0), g1 = addDays(weekStart(m1), 6);
+  const g0 = sunStart(m0), g1 = addDays(sunStart(m1), 6);
   const ann = {}; annivBetween(g0, g1).forEach(a => (ann[a.date] ||= []).push(a));
   const cells = [];
   for (let d = g0; d <= g1; d = addDays(d, 1)) {
@@ -1160,7 +1216,7 @@ function monthHTML(all) {
     </button>`);
   }
   return `<div class="month-grid" role="grid" aria-label="${parseD(m0).getMonth() + 1}월 달력">
-      ${["월", "화", "수", "목", "금", "토", "일"].map(w => `<span class="mhead ${w === "토" ? "sat" : w === "일" ? "sun" : ""}">${w}</span>`).join("")}
+      ${SUN_HEAD.map(w => `<span class="mhead ${w === "토" ? "sat" : w === "일" ? "sun" : ""}">${w}</span>`).join("")}
       ${cells.join("")}
     </div>
     <div class="legend"><span><i class="a"></i>${esc(prof("a").name)}</span><span><i class="b"></i>${esc(prof("b").name)}</span><span><i class="both"></i>함께</span></div>
@@ -2088,14 +2144,14 @@ function checkHistorySheet(g, month) {
   const m = month || monthStart(todayStr()), t = todayStr(), edit = canEditGoal(g);
   const fresh = () => goalList().find(x => x.id === g.id && x.src === g.src) || g;
   const gridHTML = () => {
-    const G = fresh(), g0 = weekStart(m), g1 = addDays(weekStart(monthEnd(m)), 6), cells = [];
+    const G = fresh(), g0 = sunStart(m), g1 = addDays(sunStart(monthEnd(m)), 6), cells = [];
     let done = 0, total = 0;
     for (let d = g0; d <= g1; d = addDays(d, 1)) {
       const out = d < m || d > monthEnd(m), on = checkDays(G).includes(parseD(d).getDay()), c = checkState(G, d);
       if (!out && on && d <= t) { total++; if (c.full) done++; }
       cells.push(`<button type="button" class="ck-cell ${out ? "out" : ""} ${c.full ? "full" : c.half ? "half" : ""} ${on ? "" : "off"} ${d === t ? "today" : ""}" data-d="${d}" ${!edit || d > t || out ? "disabled" : ""} aria-pressed="${c.mine}" aria-label="${fmtDate(d)} ${c.full ? "완료" : c.half ? "한 사람 완료" : "미완료"}">${parseD(d).getDate()}</button>`);
     }
-    return `<div class="ck-cal-head">${["월", "화", "수", "목", "금", "토", "일"].map(w => `<span>${w}</span>`).join("")}</div><div class="ck-cal">${cells.join("")}</div>
+    return `<div class="ck-cal-head">${SUN_HEAD.map(w => `<span>${w}</span>`).join("")}</div><div class="ck-cal">${cells.join("")}</div>
       <div class="progress-line" style="margin-top:10px"><span>${+m.slice(5, 7)}월 달성</span><span><b>${done}</b> / ${total}일</span></div>`;
   };
   const color = g.owner === "both" ? "var(--both)" : `var(--${g.owner})`;
@@ -2434,7 +2490,7 @@ function rlReact(bookId, logId) {
 }
 
 /* 새 글 표시: 상대가 쓴 글 중 내가 그 칸을 마지막으로 연 뒤에 생긴 것 */
-const REC_SECS = ["diary", "qt", "book"];
+const REC_SECS = ["diary", "qt", "book", "likes"];
 const seenOf = sec => S.slots[S.me]?.seen?.[sec] ?? (S.slots[S.me]?.lastSeen || 0);
 const seenRef = sec => (S.seenSnap && S.seenSnap[sec] !== undefined ? S.seenSnap[sec] : seenOf(sec));
 const isNewBy = (sec, at, by) => by === P() && (at || 0) > seenRef(sec);
@@ -2442,6 +2498,7 @@ function newCount(sec) {
   const since = seenOf(sec), p = P(), c = list => list.filter(x => x && x.by === p && (x.at || 0) > since).length;
   if (sec === "diary") return c(Object.values(S.diary || {})) + c(Object.values(S.thanks || {}));
   if (sec === "qt") return c(Object.values(S.qt || {}));
+  if (sec === "likes") return c(Object.values(S.likes || {}));
   return Object.values(S.bookLogs || {}).reduce((n, logs) => n + c(Object.values(logs || {})), 0);
 }
 const newPill = on => (on ? `<span class="new-pill">NEW</span>` : "");
@@ -2457,9 +2514,10 @@ function markRecordSeen() {
 
 function renderShare() {
   const seg = S.shareSeg || "diary";
-  const head = `<div class="screen-head rec-head"><div><div class="eyebrow">기록</div><h1 class="big-date">${{ diary: "우리의 하루", qt: "말씀 묵상", book: "독서 기록" }[seg]}</h1></div>
-    <div class="seg rec-seg" role="group" aria-label="기록 종류"><button data-act="sseg" data-v="diary" aria-pressed="${seg === "diary"}">✏️ 일기${seg !== "diary" && newCount("diary") ? `<span class="seg-badge">${badgeNum(newCount("diary"))}</span>` : ""}</button><button data-act="sseg" data-v="qt" aria-pressed="${seg === "qt"}">📖 큐티${seg !== "qt" && newCount("qt") ? `<span class="seg-badge">${badgeNum(newCount("qt"))}</span>` : ""}</button><button data-act="sseg" data-v="book" aria-pressed="${seg === "book"}">📚 독서${seg !== "book" && newCount("book") ? `<span class="seg-badge">${badgeNum(newCount("book"))}</span>` : ""}</button></div></div>`;
+  const head = `<div class="screen-head rec-head"><div><div class="eyebrow">기록</div><h1 class="big-date">${{ diary: "우리의 하루", qt: "말씀 묵상", book: "독서 기록", likes: "서로의 취향" }[seg]}</h1></div>
+    <div class="seg rec-seg" role="group" aria-label="기록 종류"><button data-act="sseg" data-v="diary" aria-pressed="${seg === "diary"}">✏️ 일기${seg !== "diary" && newCount("diary") ? `<span class="seg-badge">${badgeNum(newCount("diary"))}</span>` : ""}</button><button data-act="sseg" data-v="qt" aria-pressed="${seg === "qt"}">📖 큐티${seg !== "qt" && newCount("qt") ? `<span class="seg-badge">${badgeNum(newCount("qt"))}</span>` : ""}</button><button data-act="sseg" data-v="book" aria-pressed="${seg === "book"}">📚 독서${seg !== "book" && newCount("book") ? `<span class="seg-badge">${badgeNum(newCount("book"))}</span>` : ""}</button><button data-act="sseg" data-v="likes" aria-pressed="${seg === "likes"}">💗 취향${seg !== "likes" && newCount("likes") ? `<span class="seg-badge">${badgeNum(newCount("likes"))}</span>` : ""}</button></div></div>`;
   if (seg === "diary") return renderDiary(head);
+  if (seg === "likes") return renderLikes(head);
   if (seg === "qt") {
     const f = S.qtFilter || "all", t = todayStr();
     const list = qtList().filter(x => f === "all" || (f === "me" ? x.by === S.me : x.by === P()));
@@ -2492,22 +2550,22 @@ function renderShare() {
 
 /* 일기 달력 */
 function diaryCalendar(m) {
-  const t = todayStr(), g0 = weekStart(monthStart(m)), g1 = addDays(weekStart(monthEnd(m)), 6);
+  const t = todayStr(), g0 = sunStart(monthStart(m)), g1 = addDays(sunStart(monthEnd(m)), 6);
   const all = diaryList(), cells = [];
   for (let d = g0; d <= g1; d = addDays(d, 1)) {
     const out = d.slice(0, 7) !== m.slice(0, 7), mine = all.find(x => x.date === d && x.by === S.me), theirs = all.find(x => x.date === d && x.by === P());
-    const th = !!(S.thanks[`${d}_a`] || S.thanks[`${d}_b`]);
+    const th = !!(S.thanks[`${d}_a`] || S.thanks[`${d}_b`]), cap = capList().some(x => x.openDate === d);
     const isNew = theirs && isNewBy("diary", theirs.at, theirs.by);
     cells.push(`<button class="dc-cell ${out ? "out" : ""} ${d === t ? "is-today" : ""} ${mine ? "has-mine" : ""}" data-act="diary-day" data-v="${d}" ${d > t || out ? "disabled" : ""}
       aria-label="${fmtDate(d)}${mine ? ", 내 일기 있음" : ""}${theirs ? `, ${prof(P()).name} 일기 있음` : ""}${th ? ", 감사 있음" : ""}">
       <span class="dc-num">${parseD(d).getDate()}</span>
       <span class="dc-mood">${mine ? (mine.mood || "✏️") : ""}</span>
-      <span class="dc-marks">${theirs ? `<i class="dc-p ${isNew ? "new" : ""}" title="${esc(prof(P()).name)} 일기">${esc(prof(P()).avatar)}</i>` : ""}${th ? `<i title="감사">💌</i>` : ""}</span>
+      <span class="dc-marks">${theirs ? `<i class="dc-p ${isNew ? "new" : ""}" title="${esc(prof(P()).name)} 일기">${esc(prof(P()).avatar)}</i>` : ""}${th ? `<i title="감사">💌</i>` : ""}${cap ? `<i title="타임캡슐">⏳</i>` : ""}</span>
     </button>`);
   }
   const cnt = all.filter(x => x.by === S.me && x.date.slice(0, 7) === m.slice(0, 7)).length;
   return `<section class="card dcal" aria-label="일기 달력">
-    <div class="dc-head">${["월", "화", "수", "목", "금", "토", "일"].map(w => `<span>${w}</span>`).join("")}</div>
+    <div class="dc-head">${SUN_HEAD.map(w => `<span class="${w === "일" ? "sun" : w === "토" ? "sat" : ""}">${w}</span>`).join("")}</div>
     <div class="dc-grid">${cells.join("")}</div>
     <div class="dc-legend"><span>이번 달 내 일기 <b>${cnt}</b>편</span><span>😊 내 기분</span><span>${esc(prof(P()).avatar)} ${esc(prof(P()).name)} 일기</span><span>💌 감사</span></div>
   </section>`;
@@ -2540,6 +2598,152 @@ function diaryDaySheet(d) {
   });
 }
 
+/* ========== 취향 (좋아하는 것 · 싫어하는 것) ========== */
+const LIKE_CATS = { food: ["🍽️", "음식"], place: ["📍", "장소"], activity: ["🎯", "활동"], gift: ["🎁", "선물"], words: ["💬", "말·행동"], etc: ["✨", "기타"] };
+const likeList = () => entries(S.likes).map(([id, x]) => ({ ...x, id })).sort((a, b) => (b.at || 0) - (a.at || 0));
+function likeSheet(id, preset = {}) {
+  const cur = id ? S.likes[id] : null, x = cur || preset;
+  const about = x.about || S.me, kind = x.kind || "like", cat = x.cat || "food";
+  openSheet(cur ? "취향 고치기" : "취향 기록하기", `
+    <form class="form" id="lk-form">
+      <div class="field"><span class="lbl">누구의 취향인가요?</span><div class="seg" id="lk-about" style="display:flex">
+        <button type="button" data-v="${S.me}" aria-pressed="${about === S.me}" style="flex:1">${esc(prof(S.me).avatar)} 나</button>
+        <button type="button" data-v="${P()}" aria-pressed="${about === P()}" style="flex:1">${esc(prof(P()).avatar)} ${esc(prof(P()).name)} (내가 알게 된 것)</button></div></div>
+      <div class="field"><span class="lbl">좋아요 / 싫어요</span><div class="seg lk-kind" id="lk-kind" style="display:flex">
+        <button type="button" data-v="like" aria-pressed="${kind === "like"}" style="flex:1">💗 좋아하는 것</button>
+        <button type="button" data-v="dislike" aria-pressed="${kind === "dislike"}" style="flex:1">🙅 싫어하는 것</button></div></div>
+      <div class="field"><span class="lbl">종류</span><div class="chips" id="lk-cat" style="flex-wrap:wrap">${Object.entries(LIKE_CATS).map(([k, [e, n]]) => `<button type="button" class="chip" data-v="${k}" aria-pressed="${k === cat}">${e} ${n}</button>`).join("")}</div></div>
+      <div class="field"><label for="lk-text">무엇인가요?</label><input class="input" id="lk-text" maxlength="60" required value="${esc(x.text)}" placeholder="예: 민트초코, 비 오는 날 산책, 늦게 연락하는 것"></div>
+      <div class="field"><label for="lk-note">조금 더 자세히 (선택)</label><textarea class="input" id="lk-note" maxlength="300" placeholder="예: 단, 너무 달면 싫어함 / 기념일엔 꽃보다 편지">${esc(x.note)}</textarea></div>
+      <button class="btn primary block" type="submit">${cur ? "저장하기" : "기록하기"}</button>
+      ${cur ? `<button class="btn danger block" type="button" id="lk-del">삭제</button>` : ""}
+    </form>`, root => {
+    bindSeg(root, "#lk-about"); bindSeg(root, "#lk-kind"); bindSeg(root, "#lk-cat");
+    if (!cur) $("#lk-text", root).focus();
+    $("#lk-form", root).addEventListener("submit", async e => {
+      e.preventDefault();
+      const d = { by: cur?.by || S.me, about: segVal(root, "#lk-about") || S.me, kind: segVal(root, "#lk-kind") || "like", cat: segVal(root, "#lk-cat") || "etc", text: $("#lk-text", root).value.trim(), note: $("#lk-note", root).value.trim(), at: cur?.at || Date.now(), updatedAt: Date.now() };
+      if (!d.text) return;
+      if (await save(() => store.set(`likes/${id || store.newId()}`, d), cur ? "저장했어요." : "기록했어요.")) {
+        if (!cur) logAct(`${d.about === S.me ? "내" : `${prof(d.about).name}님의`} ${d.kind === "like" ? "좋아하는 것" : "싫어하는 것"}을 적었어요: ${q(d.text)}`);
+        closeSheet();
+      }
+    });
+    if (cur) armDelete($("#lk-del", root), async () => { if (await save(() => store.remove(`likes/${id}`), "삭제했어요.")) closeSheet(); });
+  });
+}
+function likeItem(x) {
+  const [emo, cn] = LIKE_CATS[x.cat] || LIKE_CATS.etc, mine = x.by === S.me;
+  return `<button class="lk-item ${x.kind}" data-act="${mine ? "like-edit" : "like-react"}" data-id="${x.id}">
+    <span class="lk-emo" aria-hidden="true">${emo}</span>
+    <span class="lk-body"><b>${newPill(isNewBy("likes", x.at, x.by))}${esc(x.text)}</b>${x.note ? `<span class="small">${esc(x.note)}</span>` : ""}
+      <span class="lk-meta">${cn}${x.by !== x.about ? ` · ${esc(prof(x.by).name)}님이 적음` : ""}${reactChips({ src: "like", id: x.id })}</span></span>
+  </button>`;
+}
+function renderLikes(head) {
+  const f = S.likeCat || "all", who = S.likeWho || S.me;
+  const all = likeList(), list = all.filter(x => x.about === who && (f === "all" || x.cat === f));
+  const likes = list.filter(x => x.kind === "like"), dislikes = list.filter(x => x.kind === "dislike");
+  const cnt = s => all.filter(x => x.about === s).length;
+  return `${head}
+    <div class="lk-who">${["a", "b"].filter(s => S.slots[s]).sort(s => (s === S.me ? -1 : 1)).map(s => `<button class="lk-who-btn ${s}" data-act="like-who" data-v="${s}" aria-pressed="${who === s}">
+      <span class="ava ${s}">${esc(prof(s).avatar)}</span><span><b>${esc(prof(s).name)}${s === S.me ? "(나)" : ""}</b><small>누적 ${cnt(s)}개</small></span></button>`).join("")}</div>
+    <div class="chips" role="group" aria-label="종류">${[["all", "전체"], ...Object.entries(LIKE_CATS).map(([k, [e, n]]) => [k, `${e} ${n}`])].map(([k, l]) => `<button class="chip" data-act="like-cat" data-v="${k}" aria-pressed="${f === k}">${l}</button>`).join("")}</div>
+    <div class="lk-cols">
+      <section class="lk-col like"><h2 class="h2">💗 좋아하는 것 <span class="count">${likes.length}</span></h2>
+        ${likes.length ? likes.map(likeItem).join("") : `<div class="empty">아직 없어요.</div>`}
+        <button class="btn ghost sm block" data-act="like-new" data-kind="like" data-about="${who}">${ic("plus", "sm")}좋아하는 것 추가</button></section>
+      <section class="lk-col dislike"><h2 class="h2">🙅 싫어하는 것 <span class="count">${dislikes.length}</span></h2>
+        ${dislikes.length ? dislikes.map(likeItem).join("") : `<div class="empty">아직 없어요.</div>`}
+        <button class="btn ghost sm block" data-act="like-new" data-kind="dislike" data-about="${who}">${ic("plus", "sm")}싫어하는 것 추가</button></section>
+    </div>
+    <p class="small">내 취향은 내가, ${esc(prof(P()).name)}님에 대해 알게 된 것도 '누구의 취향'에서 ${esc(prof(P()).name)}님을 골라 적을 수 있어요. 쌓일수록 서로를 더 잘 알게 돼요.</p>`;
+}
+function likeReact(id) {
+  const x = S.likes[id]; if (!x) return;
+  const [emo, cn] = LIKE_CATS[x.cat] || LIKE_CATS.etc;
+  openSheet(`${esc(prof(x.about).name)}님의 ${x.kind === "like" ? "좋아하는 것" : "싫어하는 것"}`, `<div class="detail">
+    <div class="row-meta">${whoChip(x.by)}<span class="tag">${emo} ${cn}</span></div>
+    <div class="diary-full" style="font-size:20px"><b>${esc(x.text)}</b></div>${x.note ? `<div class="diary-full">${esc(x.note)}</div>` : ""}
+    ${reactBar({ src: "like", id, title: x.text }, ["❤️", "👍", "😂", "📝", "🙆"])}</div>`, root => bindReact(root));
+}
+
+/* ========== 타임캡슐 ========== */
+// 내용은 capsuleBody/{id}에 따로 두고, 보안 규칙이 열리는 날(한국 시각 0시) 전에는 둘 다 읽지 못하게 막아요.
+const kstMidnight = d => { const [y, m, dd] = d.split("-").map(Number); return Date.UTC(y, m - 1, dd) - 9 * 3600e3; };
+const capList = () => entries(S.capsules).map(([id, x]) => ({ ...x, id })).sort((a, b) => a.openDate.localeCompare(b.openDate));
+const capOpen = x => Date.now() >= (x.openAt || kstMidnight(x.openDate));
+function capsuleSheet() {
+  const t = todayStr(), n = dayCount(), quick = [["한 달 뒤", addDays(t, 30)], ["100일 뒤", addDays(t, 100)], ["1년 뒤", addDays(t, 365)]];
+  const nxt = upcomingAnniv(3).filter(a => a.date > t).map(a => [`${a.emoji} ${a.title}`, a.date]);
+  openSheet("⏳ 타임캡슐 묻기", `
+    <form class="form" id="cp-form">
+      <div class="note">${ic("lock", "sm")}<span>묻은 뒤에는 열리는 날까지 <b>나도 ${esc(prof(P()).name)}님도</b> 내용을 볼 수 없어요. 그날이 되면 둘 다 열어 볼 수 있고 알림이 가요.</span></div>
+      <div class="field"><label for="cp-title">제목</label><input class="input" id="cp-title" maxlength="40" required placeholder="예: 1년 뒤의 우리에게"></div>
+      <div class="field"><label for="cp-text">내용</label><textarea class="input diary-text" id="cp-text" maxlength="5000" required placeholder="지금의 마음, 바라는 것, 그때 꼭 하고 싶은 말"></textarea></div>
+      <div class="field"><label for="cp-date">열리는 날</label><input class="input" type="date" id="cp-date" min="${addDays(t, 1)}" value="${addDays(t, 100)}" required>
+        <div class="quick">${[...quick, ...nxt].map(([l, d]) => `<button type="button" class="chip" data-d="${d}">${esc(l)} <small>${fmtShort(d).split(" ")[0]}</small></button>`).join("")}</div></div>
+      <button class="btn both block" type="submit">${ic("lock")}타임캡슐 묻기</button>
+    </form>`, root => {
+    root.querySelectorAll("[data-d]").forEach(b => b.addEventListener("click", () => ($("#cp-date", root).value = b.dataset.d)));
+    $("#cp-title", root).focus();
+    $("#cp-form", root).addEventListener("submit", async e => {
+      e.preventDefault();
+      const title = $("#cp-title", root).value.trim(), text = $("#cp-text", root).value.trim(), od = $("#cp-date", root).value;
+      if (!title || !text) return toast("제목과 내용을 적어 주세요.");
+      if (!od || od <= t) return toast("열리는 날은 내일 이후로 골라 주세요.");
+      const id = store.newId();
+      const up = { [`capsuleMeta/${id}`]: { by: S.me, title, openDate: od, openAt: kstMidnight(od), at: Date.now() }, [`capsuleBody/${id}`]: { by: S.me, text } };
+      if (await save(() => store.update("", up), `타임캡슐을 묻었어요. ${fmtShort(od)}에 열려요 ⏳`)) {
+        logAct(`타임캡슐을 묻었어요 ⏳ ${q(title)} · ${fmtShort(od)}에 열려요`);
+        closeSheet();
+      }
+    });
+  });
+}
+async function capsuleOpen(id) {
+  const x = S.capsules[id]; if (!x) return;
+  if (!capOpen(x)) {
+    const n = diffDays(todayStr(), x.openDate);
+    return openSheet(`🔒 ${esc(x.title)}`, `<div class="detail cap-locked">
+      <div class="cap-lock-ico" aria-hidden="true">⏳</div>
+      <p><b>${fmtDate(x.openDate)}</b>에 열려요. <span class="pill dday">D-${n}</span></p>
+      <p class="small">${esc(prof(x.by).avatar)} ${esc(prof(x.by).name)}님이 ${fmtShort(ds(new Date(x.at)))}에 묻었어요. 그날이 되면 둘 다 열어 볼 수 있어요.</p>
+      ${x.by === S.me ? `<button class="btn danger block" id="cp-del">타임캡슐 지우기</button>` : ""}
+    </div>`, root => { const d = $("#cp-del", root); if (d) armDelete(d, async () => { if (await save(() => store.update("", { [`capsuleMeta/${id}`]: null, [`capsuleBody/${id}`]: null }), "지웠어요.")) closeSheet(); }); });
+  }
+  let body = null;
+  try { body = await store.get(`capsuleBody/${id}`); } catch (e) { console.warn(e); }
+  if (!body) return toast("아직 열 수 없어요. 잠시 뒤 다시 눌러 주세요.");
+  if (!x.readBy?.[S.me]) store.set(`capsuleMeta/${id}/readBy/${S.me}`, Date.now()).catch(() => {});
+  openSheet(`🔓 ${esc(x.title)}`, `<div class="detail">
+    <div class="row-meta">${whoChip(x.by)}<span class="tag">${fmtShort(ds(new Date(x.at)))}에 묻음 → ${fmtShort(x.openDate)}에 열림</span></div>
+    <div class="diary-full cap-body">${esc(body.text)}</div>
+    ${reactBar({ src: "capsule", id, title: x.title })}
+  </div>`, root => bindReact(root));
+}
+function capsuleSection() {
+  const list = capList(), t = todayStr();
+  const locked = list.filter(x => !capOpen(x)), opened = list.filter(capOpen).reverse();
+  return `<section class="card cap-card" aria-label="타임캡슐">
+    <div class="h3">⏳ 타임캡슐 <span class="count">${list.length}</span><button class="link tg-add" data-act="cap-new">${ic("plus", "sm")}묻기</button></div>
+    ${list.length ? `<div class="cap-list">${[...opened.filter(x => !x.readBy?.[S.me]), ...locked, ...opened.filter(x => x.readBy?.[S.me])].slice(0, 8).map(x => {
+      const open = capOpen(x), n = diffDays(t, x.openDate), fresh = open && !x.readBy?.[S.me];
+      return `<button class="cap-item ${open ? "open" : "locked"} ${fresh ? "fresh" : ""}" data-act="cap-open" data-id="${x.id}">
+        <span class="cap-ico" aria-hidden="true">${open ? (fresh ? "🎁" : "🔓") : "🔒"}</span>
+        <span class="cap-body2"><b>${esc(x.title)}</b><span class="small">${esc(prof(x.by).avatar)} ${esc(prof(x.by).name)} · ${open ? `${fmtShort(x.openDate)}에 열림` : `${fmtShort(x.openDate)}에 열려요`}</span></span>
+        ${open ? (fresh ? `<span class="pill wait">열어 보기</span>` : "") : `<span class="pill dday">D-${n}</span>`}
+      </button>`; }).join("")}</div>`
+      : `<div class="empty">지금의 마음을 담아 미래의 우리에게 보내 보세요. 열리는 날까지 둘 다 볼 수 없어요.</div>`}
+  </section>`;
+}
+function todayCapsules() {
+  const t = todayStr(), list = capList().filter(x => x.openDate <= t && capOpen(x) && !x.readBy?.[S.me]);
+  if (!list.length) return "";
+  return `<section class="card cap-today" aria-label="열린 타임캡슐">${list.map(x => `<button class="cap-item open fresh" data-act="cap-open" data-id="${x.id}">
+    <span class="cap-ico" aria-hidden="true">🎁</span><span class="cap-body2"><b>타임캡슐이 열렸어요!</b><span class="small">${esc(x.title)} · ${esc(prof(x.by).name)}님이 ${fmtShort(ds(new Date(x.at)))}에 묻은 편지</span></span><span class="pill wait">열기</span></button>`).join("")}</section>`;
+}
+
 function renderDiary(head = "") {
   const f = S.diaryFilter || "all", m = S.diaryMonth || monthStart(todayStr());
   const all = diaryList().filter(x => x.date.slice(0, 7) === m.slice(0, 7)).filter(x => f === "all" || (f === "me" ? x.by === S.me : f === "partner" ? x.by === P() : true));
@@ -2550,6 +2754,7 @@ function renderDiary(head = "") {
   const x = parseD(m), next = new Date(x.getFullYear(), x.getMonth() + 1, 1), canNext = ds(next) <= t;
   return `
     ${head}
+    ${capsuleSection()}
     ${thanksCard()}
     ${mineToday ? "" : `<button class="card diary-cta" data-act="diary">${ic("edit")}<span><b>오늘 일기 쓰기</b><span class="small">기분 하나, 한 줄이라도 좋아요</span></span>${ic("right")}</button>`}
     <div class="month-nav"><button class="arrow" data-act="dmonth" data-v="-1" aria-label="지난달">${ic("left")}</button><span class="mn-label">${x.getFullYear()}년 ${x.getMonth() + 1}월</span>
@@ -2616,7 +2821,7 @@ function settingsSheet() {
     $("#st-out", root).addEventListener("click", async () => {
       if (S.mode === "live") { try { if (lsGet("uh.pushTid")) await disablePush(); await store.remove(`devices/${S.me}/${S.uid}`); await fb.authM.signOut(fb.auth); } catch {} lsSet("uh.code", null); }
       unsubs.forEach(u => u()); unsubs = [];
-      Object.assign(S, { mode: null, slots: {}, events: {}, plans: {}, goals: {}, logs: {}, activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, priv: { events: {}, goals: {}, logs: {}, diary: {} }, tab: "today", login: { step: "code", code: "", slots: {}, slot: null, err: "" } });
+      Object.assign(S, { mode: null, slots: {}, events: {}, plans: {}, goals: {}, logs: {}, activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, likes: {}, capsules: {}, priv: { events: {}, goals: {}, logs: {}, diary: {} }, tab: "today", login: { step: "code", code: "", slots: {}, slot: null, err: "" } });
       closeSheet(); render();
     });
   });
@@ -2720,7 +2925,7 @@ document.addEventListener("click", async e => {
     case "filter": S.filter = v; render(); break;
     case "open": { const it = findItem(src, id); if (it) eventSheet(it); break; }
     case "done": { const it = findItem(src, id); if (it) toggleDone(it); break; }
-    case "fab": S.tab === "share" ? ({ diary: () => diarySheet(), qt: () => qtSheet(null, nextRef(S.me) || {}), book: () => readLogSheet() }[S.shareSeg || "diary"])() : S.tab === "goals" ? goalSheet() : eventSheet(null, S.tab === "today" ? todayStr() : S.sel); break;
+    case "fab": S.tab === "share" ? ({ diary: () => diarySheet(), qt: () => qtSheet(null, nextRef(S.me) || {}), book: () => readLogSheet(), likes: () => likeSheet(null, { about: S.likeWho || S.me }) }[S.shareSeg || "diary"])() : S.tab === "goals" ? goalSheet() : eventSheet(null, S.tab === "today" ? todayStr() : S.sel); break;
     case "new-event": eventSheet(null, b.dataset.date); break;
     case "new-plan": planSheet(null, { date: todayStr() }); break;
     case "plan-ok": if (await save(() => store.update(`plans/${id}`, { status: "confirmed", confirmedAt: Date.now() }), "계획을 확정했어요. 함께 일정에 들어갔어요.")) logAct(`${q(S.plans[id]?.title || "")} 계획을 확정했어요 💞`); break;
@@ -2730,6 +2935,13 @@ document.addEventListener("click", async e => {
     case "note": noteSheet(); break;
     case "diary": diarySheet(); break;
     case "sseg": S.shareSeg = v; render(); break;
+    case "like-new": likeSheet(null, { kind: b.dataset.kind, about: b.dataset.about }); break;
+    case "like-edit": likeSheet(id); break;
+    case "like-react": likeReact(id); break;
+    case "like-who": S.likeWho = v; render(); break;
+    case "like-cat": S.likeCat = v; render(); break;
+    case "cap-new": capsuleSheet(); break;
+    case "cap-open": capsuleOpen(id); break;
     case "qfilter": S.qtFilter = v; render(); break;
     case "qt-new": qtSheet(null, b.dataset.next ? nextRef(S.me) : {}); break;
     case "qt-open": qtRead(id); break;

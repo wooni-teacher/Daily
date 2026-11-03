@@ -96,5 +96,13 @@ export function planCouple(c, nowMs) {
       if (left.length) sends.push({ slot: s, title: `오늘 체크 안 한 목표 ${left.length}개`, body: left.map(x => "✅ " + x.g.title).join(", "), tag: "check-" + today });
     }
   }
+  // 4) 타임캡슐: 열리는 날 아침 8시 이후 한 번
+  st.capSent ||= {};
+  if (nowMin >= 8 * 60) for (const [id, x] of ent(c.capsuleMeta)) {
+    if (!x?.openDate || x.openDate !== today || st.capSent[id]) continue;
+    st.capSent[id] = today;
+    for (const s of ["a", "b"]) if (hasSlot(s)) sends.push({ slot: s, title: "⏳ 타임캡슐이 열렸어요!", body: `‘${x.title}’ 타임캡슐을 지금 열어 볼 수 있어요 (${x.by === s ? "내가" : name(x.by) + "님이"} 묻은 편지)`, tag: "capsule-" + id });
+  }
+  for (const k of Object.keys(st.capSent)) if (!c.capsuleMeta?.[k]) delete st.capSent[k];
   return { sends, state: st };
 }
