@@ -630,6 +630,42 @@ button.bar:hover .track{outline:2px solid var(--line)}
 .cel-note{margin:0}
 .cel-actions{display:grid;gap:8px;margin-top:4px}
 .th-count{display:grid;gap:6px;font-size:13px;color:var(--muted);font-weight:600;position:sticky;top:-8px;z-index:1;background:var(--surface);padding:4px 0}
+
+/* 우리의 다짐 */
+.pledge{display:grid;gap:12px;border-top:4px solid var(--both)}
+.pl-head{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.pl-title{font-family:var(--f-display);font-size:21px;line-height:1.3;margin-top:2px;overflow-wrap:anywhere}
+.pl-memo{margin:0;font-family:var(--f-display);font-size:15px;line-height:1.7;white-space:pre-wrap;color:var(--muted)}
+.pv{display:grid;gap:6px}
+.pv-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:12px;background:var(--bg)}
+.pv-row .ava{width:32px;height:32px;font-size:17px}
+.pv-play{background:var(--both-soft);color:var(--both)}
+.pv-play small{font-weight:500;opacity:.8}
+.pv-row .btn.ghost{margin-left:auto}
+.pl-check{display:grid;gap:2px;border-top:1px solid var(--line);padding-top:10px}
+.pl-check-h{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.pl-who{margin-left:auto;display:flex;gap:8px;width:92px;justify-content:space-around;font-style:normal}
+.pl-who i{font-style:normal;font-size:18px}
+.pl-item{display:flex;align-items:center;gap:6px;min-height:52px;border-bottom:1px dashed var(--line)}
+.pl-item:last-of-type{border-bottom:0}
+.pl-text{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.check.sm{width:40px;height:40px}
+.check.sm.ro.on{background:color-mix(in srgb,var(--ok) 45%,transparent);border-color:transparent;color:#fff;border-style:solid}
+.pl-item .check{margin:0 3px}
+.pl-rates{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:6px}
+.pl-rate b{color:var(--ink)}
+.pl-edit{display:grid;gap:6px}
+.pl-edit-row{display:flex;gap:6px;align-items:center}
+.pl-edit-row .input{flex:1;min-width:0}
+.rec{justify-items:stretch}
+.rec-script{padding:12px 14px;border-radius:12px;background:var(--both-soft);font-family:var(--f-display);line-height:1.7}
+.rec-script p{margin:4px 0;white-space:pre-wrap}
+.rec-script ul{margin:4px 0;padding-left:20px}
+.rec-box{display:grid;justify-items:center;gap:6px;padding:10px 0}
+.rec-btn{width:88px;height:88px;border-radius:50%;font-size:38px;background:var(--both);color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.rec-btn.on{background:var(--b);font-size:30px;animation:beat 1.2s ease-in-out infinite}
+.rec-time{font-family:var(--f-display);font-size:28px;font-weight:700}
+#rc-audio{width:100%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
@@ -716,7 +752,7 @@ const S = {
   mode: null,            // 'demo' | 'live'
   code: null, me: "a", uid: null,
   slots: {}, events: {}, plans: {}, goals: {}, logs: {},
-  activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, likes: {}, capsules: {}, actReady: false,
+  activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, likes: {}, capsules: {}, pledges: {}, pledgeChecks: {}, actReady: false,
   priv: { events: {}, goals: {}, logs: {}, diary: {} },
   tab: "today", view: "day", sel: todayStr(), filter: "all",
   login: { step: "code", code: "", slots: {}, slot: null, err: "" }
@@ -803,6 +839,8 @@ function subscribeAll() {
   L("bookLogs", v => (S.bookLogs = v));
   L("likes", v => (S.likes = v));
   L("capsuleMeta", v => (S.capsules = v));
+  L("pledges", v => (S.pledges = v));
+  L("pledgeChecks", v => (S.pledgeChecks = v));
   L(`private/${S.me}`, v => (S.priv = { events: v.events || {}, goals: v.goals || {}, logs: v.logs || {}, diary: v.diary || {} }));
 }
 
@@ -902,6 +940,12 @@ function sampleData(me, includePartnerOwned) {
     out[`bookLogs/${bk1}/${id()}`] = { by: pt, date: d(-3), pageFrom: 1, pageTo: 46, quote: "빨리 가는 날보다 멀리 보는 날이 더 오래 남는다. (p.31) — 예시 문장", note: "요즘 너무 급하게 살았나 싶었다. 주말엔 같이 천천히 걷고 싶다.", at: now - 70 * H };
     out[`bookLogs/${bk1}/${id()}`] = { by: pt, date: d(-1), pageFrom: 47, pageTo: 92, quote: "", note: "2장은 조금 지루했지만 산책 이야기가 좋았다.", at: now - 20 * H };
     out[`bookLogs/${bk2}/${id()}`] = { by: me, date: d(-2), pageFrom: 1, pageTo: 30, quote: "작은 일을 매일 하는 사람은 결국 큰일을 한다. (p.12) — 예시 문장", note: "영양제 체크하는 것도 이런 거겠지 ㅎㅎ", at: now - 45 * H };
+    // 다짐 예시
+    const pl = id();
+    out[`pledges/${pl}`] = { title: "우리 600일의 약속", memo: "서로의 하루를 먼저 묻고, 서운한 마음은 쌓아 두지 않기로 해요.", period: "day", by: me, at: now - 10 * 24 * H,
+      items: { i1: { text: "서운한 건 그날 말하기", order: 0 }, i2: { text: "하루 한 번 고맙다고 말하기", order: 1 }, i3: { text: "자기 전 10분 대화하기", order: 2 } } };
+    [[-1, me, "i1"], [-1, me, "i2"], [-1, pt, "i1"], [-1, pt, "i2"], [-1, pt, "i3"], [-2, me, "i1"], [-2, me, "i2"], [-2, me, "i3"], [-2, pt, "i2"], [0, pt, "i2"]]
+      .forEach(([o, sl, it]) => (out[`pledgeChecks/${pl}/${d(o)}/${sl}/${it}`] = true));
     // 취향·타임캡슐 예시
     [[me, "like", "food", "민트초코", "아이스크림은 무조건 민초"], [me, "dislike", "words", "약속 시간 늦는 것", "늦으면 미리 연락해 주기"], [me, "like", "activity", "비 오는 날 산책", ""],
      [pt, "like", "gift", "손편지", "선물보다 편지가 더 좋아"], [pt, "dislike", "food", "오이", "김밥에서도 빼 주기"], [pt, "like", "place", "바다 보이는 카페", ""]]
@@ -1521,6 +1565,8 @@ function renderGoals() {
     ${list.length ? `<div class="grid-2">${list.map(goalCard).join("")}</div>` : `<div class="empty">${empty}</div>`}`;
   return `
     <div class="screen-head"><div><div class="eyebrow">습관과 목표</div><h1 class="big-date">꾸준히, 따로 또 같이</h1></div></div>
+    ${pledgeSection()}
+    <h2 class="h2">🎯 목표</h2>
     <div class="chips" role="group" aria-label="목표 기간">
       ${[["all", "전체"], ["check", "✅ 매일 체크"], ["day", "일간"], ["week", "주간"], ["month", "월간"]].map(([k, l]) => `<button class="chip" data-act="gfilter" data-v="${k}" aria-pressed="${f === k}">${l} <small>${cnt(k)}</small></button>`).join("")}
     </div>
@@ -2867,7 +2913,7 @@ function settingsSheet() {
     $("#st-out", root).addEventListener("click", async () => {
       if (S.mode === "live") { try { if (lsGet("uh.pushTid")) await disablePush(); await store.remove(`devices/${S.me}/${S.uid}`); await fb.authM.signOut(fb.auth); } catch {} lsSet("uh.code", null); }
       unsubs.forEach(u => u()); unsubs = [];
-      Object.assign(S, { mode: null, slots: {}, events: {}, plans: {}, goals: {}, logs: {}, activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, likes: {}, capsules: {}, priv: { events: {}, goals: {}, logs: {}, diary: {} }, tab: "today", login: { step: "code", code: "", slots: {}, slot: null, err: "" } });
+      Object.assign(S, { mode: null, slots: {}, events: {}, plans: {}, goals: {}, logs: {}, activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, likes: {}, capsules: {}, pledges: {}, pledgeChecks: {}, priv: { events: {}, goals: {}, logs: {}, diary: {} }, tab: "today", login: { step: "code", code: "", slots: {}, slot: null, err: "" } });
       closeSheet(); render();
     });
   });
@@ -3022,6 +3068,188 @@ function maybeCelebrate() {
   setTimeout(() => showCelebration(a), 400);
 }
 
+/* ========== 우리의 다짐 (음성 녹음 + 지키기 체크리스트) ========== */
+// pledges/{id}: 제목·항목·체크 주기, pledges/{id}/voices/{a|b}: 녹음 정보
+// pledgeAudio/{id}/{a|b}: 녹음 파일(base64) — 무료 요금제라 Storage 대신 데이터베이스에 따로 둠, 재생할 때만 불러옴
+// pledgeChecks/{id}/{날짜 또는 주 시작일}/{a|b}/{항목}: true
+const PLEDGE_MAX_SEC = 180;
+const pledgeList = () => entries(S.pledges).map(([id, x]) => ({ ...x, id })).sort((a, b) => (a.at || 0) - (b.at || 0));
+const pledgeItems = x => entries(x.items).map(([k, v]) => ({ ...v, id: k })).sort((a, b) => (a.order || 0) - (b.order || 0));
+const pledgeKey = (x, d = todayStr()) => (x.period === "week" ? weekStart(d) : d);
+const pledgeChecked = (x, key, s, itemId) => !!S.pledgeChecks?.[x.id]?.[key]?.[s]?.[itemId];
+const fmtSec = n => `${Math.floor(n / 60)}:${pad(Math.round(n % 60))}`;
+function pledgeRate(x, s, days = 7) {
+  const items = pledgeItems(x); if (!items.length) return null;
+  const keys = new Set(); const t = todayStr();
+  for (let i = 0; i < days; i++) { const d = addDays(t, -i); if (d >= ds(new Date(x.at || 0))) keys.add(pledgeKey(x, d)); }
+  let tot = 0, ok = 0;
+  keys.forEach(k => items.forEach(it => { tot++; if (pledgeChecked(x, k, s, it.id)) ok++; }));
+  return tot ? Math.round((ok / tot) * 100) : null;
+}
+function pledgeCard(x) {
+  const items = pledgeItems(x), key = pledgeKey(x), days = diffDays(ds(new Date(x.at || Date.now())), todayStr()) + 1;
+  const voice = s => {
+    const v = x.voices?.[s], mine = s === S.me;
+    return `<div class="pv-row ${s}"><span class="ava ${s}">${esc(prof(s).avatar)}</span>
+      ${v ? `<button class="btn sm pv-play" data-act="pledge-play" data-id="${x.id}" data-slot="${s}" aria-label="${esc(prof(s).name)}님 목소리 듣기">▶ ${esc(prof(s).name)}의 다짐 <small>${fmtSec(v.dur || 0)}</small></button>` : `<span class="small">${esc(prof(s).name)}${mine ? "(나)" : ""} 목소리가 아직 없어요</span>`}
+      ${mine ? `<button class="btn ghost sm" data-act="pledge-rec" data-id="${x.id}">🎙 ${v ? "다시 녹음" : "녹음하기"}</button>` : ""}</div>`;
+  };
+  const rate = s => { const r = pledgeRate(x, s); return r === null ? "" : `<span class="pl-rate ${s}">${esc(prof(s).avatar)} 최근 7일 <b>${r}%</b></span>`; };
+  const doneMine = items.filter(it => pledgeChecked(x, key, S.me, it.id)).length;
+  return `<article class="card pledge">
+    <div class="pl-head"><div style="min-width:0"><div class="eyebrow">🤝 우리의 다짐 · ${days}일째</div><h3 class="pl-title">${esc(x.title)}</h3></div>
+      <button class="goal-more" data-act="pledge-edit" data-id="${x.id}" aria-label="다짐 고치기">⋯</button></div>
+    ${x.memo ? `<p class="pl-memo">${esc(x.memo)}</p>` : ""}
+    <div class="pv">${["a", "b"].filter(s => S.slots[s]).sort(s => (s === S.me ? -1 : 1)).map(voice).join("")}</div>
+    ${items.length ? `<div class="pl-check">
+      <div class="pl-check-h"><b>${x.period === "week" ? "이번 주" : "오늘"} 잘 지켰나요?</b><span class="small">${doneMine}/${items.length}</span>
+        <span class="pl-who">${["a", "b"].filter(s => S.slots[s]).map(s => `<i class="${s}">${esc(prof(s).avatar)}</i>`).join("")}</span></div>
+      ${items.map(it => `<div class="pl-item"><span class="pl-text">${esc(it.text)}</span>
+        ${["a", "b"].filter(s => S.slots[s]).map(s => { const on = pledgeChecked(x, key, s, it.id);
+          return s === S.me ? `<button class="check sm ${on ? "on" : ""}" data-act="pledge-check" data-id="${x.id}" data-item="${it.id}" aria-pressed="${on}" aria-label="${esc(it.text)} ${on ? "체크 취소" : "지켰어요"}">${ic("check")}</button>`
+            : `<span class="check sm ro ${on ? "on" : ""}" aria-label="${esc(prof(s).name)} ${on ? "지켰어요" : "아직"}">${on ? ic("check") : ""}</span>`; }).join("")}
+      </div>`).join("")}
+      <div class="pl-rates">${["a", "b"].filter(s => S.slots[s]).map(rate).join("")}</div>
+    </div>` : `<button class="btn ghost sm block" data-act="pledge-edit" data-id="${x.id}">${ic("plus", "sm")}지킬 항목(체크리스트) 추가</button>`}
+  </article>`;
+}
+function pledgeSection() {
+  const list = pledgeList();
+  return `<h2 class="h2">🤝 우리의 다짐 <span class="count">${list.length}</span><button class="link tg-add" data-act="pledge-new">${ic("plus", "sm")}다짐 만들기</button></h2>
+    ${list.length ? `<div class="grid-2">${list.map(pledgeCard).join("")}</div>`
+      : `<button class="card diary-cta" data-act="pledge-new">🤝<span><b>우리의 다짐 만들기</b><span class="small">둘이 함께 지킬 약속을 적고, 서로의 목소리로 녹음해 두세요</span></span>${ic("right")}</button>`}`;
+}
+function pledgeSheet(id) {
+  const x = id ? S.pledges[id] : null, items = x ? pledgeItems(x) : [{ text: "" }, { text: "" }, { text: "" }];
+  const ideas = ["서운한 건 그날 말하기", "하루 한 번 고맙다고 말하기", "다툴 때 목소리 높이지 않기", "자기 전 10분 대화하기", "약속 시간 지키기"];
+  const row = (t = "", k = "") => `<div class="pl-edit-row" data-k="${esc(k)}"><input class="input" maxlength="60" value="${esc(t)}" placeholder="예: 서운한 건 그날 말하기" aria-label="지킬 항목"><button type="button" class="x" data-rm aria-label="항목 지우기">${ic("x")}</button></div>`;
+  openSheet(x ? "다짐 고치기" : "🤝 우리의 다짐 만들기", `
+    <form class="form" id="pl-form2">
+      <div class="field"><label for="pl-t">다짐 제목</label><input class="input" id="pl-t" maxlength="40" required value="${esc(x?.title)}" placeholder="예: 우리 600일의 약속"></div>
+      <div class="field"><label for="pl-m">다짐 내용 (선택)</label><textarea class="input" id="pl-m" maxlength="500" placeholder="둘이 함께 정한 마음을 적어요. 녹음할 때 이 글을 보고 읽어도 좋아요.">${esc(x?.memo)}</textarea></div>
+      <div class="field"><span class="lbl">지키고 있는지 체크할 항목</span>
+        <div id="pl-items" class="pl-edit">${items.map(it => row(it.text, it.id || "")).join("")}</div>
+        <button type="button" class="btn ghost sm" id="pl-add">${ic("plus", "sm")}항목 추가</button>
+        <div class="quick">${ideas.map(t => `<button type="button" class="chip" data-idea="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>
+      <div class="field"><span class="lbl">얼마나 자주 체크할까요?</span><div class="seg" id="pl-per" style="display:flex">
+        <button type="button" data-v="day" aria-pressed="${(x?.period || "day") === "day"}" style="flex:1">매일</button>
+        <button type="button" data-v="week" aria-pressed="${x?.period === "week"}" style="flex:1">매주</button></div></div>
+      <button class="btn both block" type="submit">${x ? "저장하기" : "다짐 만들기"}</button>
+      ${x ? `<button class="btn danger block" type="button" id="pl-del2">다짐 지우기 (녹음·체크 기록도 함께)</button>` : ""}
+    </form>`, root => {
+    bindSeg(root, "#pl-per");
+    const box = $("#pl-items", root);
+    $("#pl-add", root).addEventListener("click", () => { box.insertAdjacentHTML("beforeend", row()); box.lastElementChild.querySelector("input").focus(); });
+    box.addEventListener("click", e => { if (e.target.closest("[data-rm]")) e.target.closest(".pl-edit-row").remove(); });
+    root.querySelectorAll("[data-idea]").forEach(b => b.addEventListener("click", () => {
+      const empty = [...box.querySelectorAll("input")].find(i => !i.value.trim());
+      if (empty) empty.value = b.dataset.idea; else { box.insertAdjacentHTML("beforeend", row(b.dataset.idea)); }
+    }));
+    if (!x) $("#pl-t", root).focus();
+    $("#pl-form2", root).addEventListener("submit", async e => {
+      e.preventDefault();
+      const title = $("#pl-t", root).value.trim(); if (!title) return;
+      const its = {}; let order = 0;
+      box.querySelectorAll(".pl-edit-row").forEach(r => { const t = r.querySelector("input").value.trim(); if (t) its[r.dataset.k || store.newId()] = { text: t, order: order++ }; });
+      const pid = id || store.newId();
+      const d = { title, memo: $("#pl-m", root).value.trim(), period: segVal(root, "#pl-per") || "day", items: its, by: x?.by || S.me, at: x?.at || Date.now(), updatedAt: Date.now() };
+      if (x?.voices) d.voices = x.voices;
+      if (await save(() => store.set(`pledges/${pid}`, d), x ? "다짐을 고쳤어요." : "다짐을 만들었어요 🤝")) {
+        if (!x) logAct(`우리의 다짐 ${q(title)}을 만들었어요 🤝`);
+        closeSheet();
+        if (!x) setTimeout(() => recordSheet(pid), 250);
+      }
+    });
+    if (x) armDelete($("#pl-del2", root), async () => {
+      if (await save(() => store.update("", { [`pledges/${id}`]: null, [`pledgeChecks/${id}`]: null, [`pledgeAudio/${id}/${S.me}`]: null, [`pledgeAudio/${id}/${P()}`]: null }), "다짐을 지웠어요.")) closeSheet();
+    });
+  });
+}
+async function togglePledge(id, itemId) {
+  const x = S.pledges[id]; if (!x) return;
+  const key = pledgeKey({ ...x, id }), on = pledgeChecked({ ...x, id }, key, S.me, itemId);
+  const ok = await save(() => store.set(`pledgeChecks/${id}/${key}/${S.me}/${itemId}`, on ? null : true));
+  if (ok && !on) {
+    const items = pledgeItems(x), all = items.every(it => it.id === itemId || pledgeChecked({ ...x, id }, key, S.me, it.id));
+    if (all) { toast(`${x.period === "week" ? "이번 주" : "오늘"} 다짐을 모두 지켰어요! 🤝`); logAct(`${q(x.title)} 다짐을 ${x.period === "week" ? "이번 주" : "오늘"} 모두 지켰어요 ✅`); }
+  }
+}
+
+/* 녹음 */
+const blobToB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(b); });
+function pickMime() {
+  if (typeof MediaRecorder === "undefined") return null;
+  return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac", "audio/ogg;codecs=opus"].find(m => MediaRecorder.isTypeSupported?.(m)) || "";
+}
+function recordSheet(id) {
+  const x = S.pledges[id]; if (!x) return;
+  const mime = pickMime();
+  openSheet("🎙 다짐 녹음하기", `<div class="detail rec">
+    <p class="small" style="margin:0">${esc(x.title)} — 내 목소리로 다짐을 남겨요. 최대 ${PLEDGE_MAX_SEC / 60}분이에요.</p>
+    ${x.memo || pledgeItems(x).length ? `<div class="rec-script"><span class="lbl small">읽을 내용</span>${x.memo ? `<p>${esc(x.memo)}</p>` : ""}${pledgeItems(x).length ? `<ul>${pledgeItems(x).map(it => `<li>${esc(it.text)}</li>`).join("")}</ul>` : ""}</div>` : ""}
+    ${mime === null ? `<div class="note">${ic("info", "sm")}<span>이 브라우저는 녹음을 지원하지 않아요. 크롬이나 사파리 최신 버전으로 열어 주세요.</span></div>` : `
+    <div class="rec-box"><button class="rec-btn" id="rc-btn" aria-label="녹음 시작">🎙</button><div class="rec-time" id="rc-time">0:00</div><div class="small" id="rc-state">버튼을 눌러 녹음을 시작해요</div></div>
+    <audio id="rc-audio" controls hidden></audio>
+    <div class="actions" id="rc-acts" hidden><button class="btn ghost" id="rc-again">다시 녹음</button><button class="btn both" id="rc-save">${ic("check")}이 목소리로 저장</button></div>`}
+  </div>`, root => {
+    if (mime === null) return;
+    let rec = null, chunks = [], t0 = 0, timer = 0, blob = null, stream = null, dur = 0;
+    const btn = $("#rc-btn", root), time = $("#rc-time", root), state = $("#rc-state", root), audio = $("#rc-audio", root), acts = $("#rc-acts", root);
+    const stopAll = () => { clearInterval(timer); stream?.getTracks().forEach(t => t.stop()); stream = null; };
+    const stop = () => { if (rec && rec.state !== "inactive") rec.stop(); };
+    const start = async () => {
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+      catch (e) { console.warn(e); return toast("마이크를 쓸 수 없어요. 휴대폰 설정에서 이 앱(또는 브라우저)의 마이크 권한을 허용해 주세요."); }
+      chunks = []; blob = null; audio.hidden = true; acts.hidden = true;
+      rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
+      rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+      rec.onstop = () => {
+        stopAll(); dur = (Date.now() - t0) / 1000;
+        blob = new Blob(chunks, { type: rec.mimeType || mime || "audio/webm" });
+        audio.src = URL.createObjectURL(blob); audio.hidden = false; acts.hidden = false;
+        btn.classList.remove("on"); btn.textContent = "🎙"; btn.setAttribute("aria-label", "녹음 시작");
+        state.textContent = `${fmtSec(dur)} 녹음했어요. 들어 보고 저장해요.`;
+      };
+      rec.start(1000); t0 = Date.now();
+      btn.classList.add("on"); btn.textContent = "■"; btn.setAttribute("aria-label", "녹음 멈추기"); state.textContent = "녹음 중… 다 말했으면 ■를 눌러요";
+      timer = setInterval(() => { const s = (Date.now() - t0) / 1000; time.textContent = fmtSec(s); if (s >= PLEDGE_MAX_SEC) stop(); }, 250);
+    };
+    btn.addEventListener("click", () => (rec && rec.state === "recording" ? stop() : start()));
+    $("#rc-again", root).addEventListener("click", start);
+    $("#rc-save", root).addEventListener("click", async () => {
+      if (!blob) return;
+      if (blob.size > 3.5 * 1024 * 1024) return toast("녹음이 너무 길어요. 조금 짧게 다시 녹음해 주세요.");
+      const b = $("#rc-save", root); b.disabled = true; b.textContent = "저장하는 중…";
+      const data = await blobToB64(blob);
+      const ok = await save(() => store.update("", {
+        [`pledgeAudio/${id}/${S.me}`]: { data, mime: blob.type, by: S.me, at: Date.now() },
+        [`pledges/${id}/voices/${S.me}`]: { dur: Math.round(dur), mime: blob.type, size: blob.size, at: Date.now() }
+      }), "목소리를 저장했어요 🎙");
+      if (ok) { logAct(`${q(x.title)} 다짐을 목소리로 남겼어요 🎙`); closeSheet(); } else { b.disabled = false; b.textContent = "이 목소리로 저장"; }
+    });
+    const obs = new MutationObserver(() => { if (!document.body.contains(root)) { stop(); stopAll(); obs.disconnect(); } });
+    obs.observe(document.body, { childList: true, subtree: true });
+  });
+}
+const audioCache = {};
+async function playPledge(id, slot, btn) {
+  const k = `${id}_${slot}`;
+  if (audioCache[k]?.playing) { audioCache[k].el.pause(); return; }
+  let el = audioCache[k]?.el;
+  if (!el) {
+    btn.disabled = true; const old = btn.innerHTML; btn.textContent = "불러오는 중…";
+    let a = null; try { a = await store.get(`pledgeAudio/${id}/${slot}`); } catch (e) { console.warn(e); }
+    btn.disabled = false; btn.innerHTML = old;
+    if (!a?.data) return toast("녹음을 불러오지 못했어요.");
+    el = new Audio(`data:${a.mime || "audio/webm"};base64,${a.data}`);
+    audioCache[k] = { el };
+    el.onplay = () => (audioCache[k].playing = true);
+    el.onpause = el.onended = () => { audioCache[k].playing = false; render(); };
+  }
+  el.currentTime = 0;
+  try { await el.play(); btn.classList.add("playing"); } catch { toast("이 휴대폰에서는 이 녹음을 재생할 수 없어요."); }
+}
+
 /* ========== 12. 이벤트 ========== */
 let toastT;
 function toast(msg) {
@@ -3081,6 +3309,11 @@ document.addEventListener("click", async e => {
     case "goal-edit": { const g = goalList().find(x => x.id === id && x.src === src); if (g) goalSheet(g); break; }
     case "check": { const g = goalList().find(x => x.id === id && x.src === src); if (g) toggleCheck(g, b.dataset.d); break; }
     case "gfilter": S.goalFilter = v; render(); break;
+    case "pledge-new": pledgeSheet(); break;
+    case "pledge-edit": pledgeSheet(id); break;
+    case "pledge-rec": recordSheet(id); break;
+    case "pledge-play": playPledge(id, b.dataset.slot, b); break;
+    case "pledge-check": togglePledge(id, b.dataset.item); break;
     case "log": { const g = goalList().find(x => x.id === id && x.src === src); if (g) logSheet(g, b.dataset.d); break; }
     case "settings": settingsSheet(); break;
     case "swap-view": S._marked = null; S.seenSnap = {}; S.me = P(); subscribeAll(); toast(`${prof(S.me).name} 시점으로 바꿨어요.`); break;
