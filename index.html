@@ -668,6 +668,7 @@ button.bar:hover .track{outline:2px solid var(--line)}
 #rc-audio{width:100%}
 .pledge.solo.a{border-top-color:var(--a)} .pledge.solo.b{border-top-color:var(--b)}
 .pl-who.one{width:46px}
+.pl-vis{display:inline-flex;align-items:center;gap:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
@@ -843,7 +844,7 @@ function subscribeAll() {
   L("capsuleMeta", v => (S.capsules = v));
   L("pledges", v => (S.pledges = v));
   L("pledgeChecks", v => (S.pledgeChecks = v));
-  L(`private/${S.me}`, v => (S.priv = { events: v.events || {}, goals: v.goals || {}, logs: v.logs || {}, diary: v.diary || {} }));
+  L(`private/${S.me}`, v => (S.priv = { events: v.events || {}, goals: v.goals || {}, logs: v.logs || {}, diary: v.diary || {}, pledges: v.pledges || {}, pledgeChecks: v.pledgeChecks || {} }));
 }
 
 /* 변경 기록 — 공유되는 것을 바꿀 때 남겨서 상대의 '새 소식'에 보여줌 */
@@ -3075,10 +3076,16 @@ function maybeCelebrate() {
 // pledgeAudio/{id}/{a|b}: 녹음 파일(base64) — 무료 요금제라 Storage 대신 데이터베이스에 따로 둠, 재생할 때만 불러옴
 // pledgeChecks/{id}/{날짜 또는 주 시작일}/{a|b}/{항목}: true
 const PLEDGE_MAX_SEC = 180;
-const pledgeList = () => entries(S.pledges).map(([id, x]) => ({ ...x, id })).sort((a, b) => (a.at || 0) - (b.at || 0));
+// 나만 보는 개인 다짐은 private/{나}/pledges·pledgeChecks·pledgeAudio 에 둠 (상대는 읽을 수 없음)
+const pledgeList = () => [
+  ...entries(S.pledges).map(([id, x]) => ({ ...x, id, src: "shared" })),
+  ...entries(S.priv?.pledges).map(([id, x]) => ({ ...x, id, src: "priv", owner: S.me }))
+].sort((a, b) => (a.at || 0) - (b.at || 0));
+const findPledge = id => pledgeList().find(x => x.id === id);
+const plBase = x => (x?.src === "priv" ? `private/${S.me}/` : "");
 const pledgeItems = x => entries(x.items).map(([k, v]) => ({ ...v, id: k })).sort((a, b) => (a.order || 0) - (b.order || 0));
 const pledgeKey = (x, d = todayStr()) => (x.period === "week" ? weekStart(d) : d);
-const pledgeChecked = (x, key, s, itemId) => !!S.pledgeChecks?.[x.id]?.[key]?.[s]?.[itemId];
+const pledgeChecked = (x, key, s, itemId) => !!(x.src === "priv" ? S.priv?.pledgeChecks : S.pledgeChecks)?.[x.id]?.[key]?.[s]?.[itemId];
 const fmtSec = n => `${Math.floor(n / 60)}:${pad(Math.round(n % 60))}`;
 function pledgeRate(x, s, days = 7) {
   const items = pledgeItems(x); if (!items.length) return null;
@@ -3102,7 +3109,7 @@ function pledgeCard(x) {
   const rate = s => { const r = pledgeRate(x, s); return r === null ? "" : `<span class="pl-rate ${s}">${esc(prof(s).avatar)} 최근 7일 <b>${r}%</b></span>`; };
   const doneMine = items.filter(it => pledgeChecked(x, key, S.me, it.id)).length;
   return `<article class="card pledge ${own ? "solo " + own : ""}">
-    <div class="pl-head"><div style="min-width:0"><div class="eyebrow">${own ? `${esc(prof(own).avatar)} ${own === S.me ? "나의 다짐" : `${esc(prof(own).name)}님의 다짐`}` : "🤝 우리의 다짐"} · ${days}일째</div><h3 class="pl-title">${esc(x.title)}</h3></div>
+    <div class="pl-head"><div style="min-width:0"><div class="eyebrow">${own ? `${esc(prof(own).avatar)} ${own === S.me ? "나의 다짐" : `${esc(prof(own).name)}님의 다짐`}` : "🤝 우리의 다짐"} · ${days}일째${own === S.me ? (x.src === "priv" ? ` · <span class="pl-vis">${ic("lock", "sm")}나만</span>` : ` · <span class="pl-vis">${ic("eye", "sm")}공유</span>`) : ""}</div><h3 class="pl-title">${esc(x.title)}</h3></div>
       ${canEdit ? `<button class="goal-more" data-act="pledge-edit" data-id="${x.id}" aria-label="다짐 고치기">⋯</button>` : ""}</div>
     ${x.memo ? `<p class="pl-memo">${esc(x.memo)}</p>` : ""}
     <div class="pv">${[...who].sort(s => (s === S.me ? -1 : 1)).map(voice).join("")}</div>
@@ -3126,7 +3133,7 @@ function pledgeSection() {
       : `<button class="card diary-cta" data-act="pledge-new">🤝<span><b>우리의 다짐 만들기</b><span class="small">둘이 함께 지킬 약속이나 나만의 다짐을 적고, 목소리로 녹음해 두세요</span></span>${ic("right")}</button>`}`;
 }
 function pledgeSheet(id) {
-  const x = id ? S.pledges[id] : null, items = x ? pledgeItems(x) : [{ text: "" }, { text: "" }, { text: "" }];
+  const x = id ? findPledge(id) : null, items = x ? pledgeItems(x) : [{ text: "" }, { text: "" }, { text: "" }];
   const ideas = ["서운한 건 그날 말하기", "하루 한 번 고맙다고 말하기", "다툴 때 목소리 높이지 않기", "자기 전 10분 대화하기", "약속 시간 지키기"];
   const row = (t = "", k = "") => `<div class="pl-edit-row" data-k="${esc(k)}"><input class="input" maxlength="60" value="${esc(t)}" placeholder="예: 서운한 건 그날 말하기" aria-label="지킬 항목"><button type="button" class="x" data-rm aria-label="항목 지우기">${ic("x")}</button></div>`;
   openSheet(x ? "다짐 고치기" : "🤝 다짐 만들기", `
@@ -3134,7 +3141,9 @@ function pledgeSheet(id) {
       <div class="field"><span class="lbl">누구의 다짐인가요?</span><div class="seg" id="pl-own" style="display:flex">
         <button type="button" data-v="both" aria-pressed="${!x?.owner || x.owner === "both"}" style="flex:1">🤝 우리 함께</button>
         <button type="button" data-v="${S.me}" aria-pressed="${x?.owner === S.me}" style="flex:1">${esc(prof(S.me).avatar)} 나의 다짐</button></div>
-        <span class="small" id="pl-own-help"></span></div>
+        <span class="small" id="pl-own-help"></span>
+        <button type="button" class="switch" id="pl-share" role="switch" aria-checked="${x ? x.src !== "priv" : true}" ${!x || x.owner === "both" || !x.owner ? "hidden" : ""}>
+          <span class="t"><b>${esc(prof(P()).name)}님에게 공유</b><span>끄면 나만 보고, 녹음과 체크 기록도 나만 볼 수 있어요</span></span><span class="knob"></span></button></div>
       <div class="field"><label for="pl-t">다짐 제목</label><input class="input" id="pl-t" maxlength="40" required value="${esc(x?.title)}" placeholder="예: 우리 600일의 약속"></div>
       <div class="field"><label for="pl-m">다짐 내용 (선택)</label><textarea class="input" id="pl-m" maxlength="500" placeholder="둘이 함께 정한 마음을 적어요. 녹음할 때 이 글을 보고 읽어도 좋아요.">${esc(x?.memo)}</textarea></div>
       <div class="field"><span class="lbl">지키고 있는지 체크할 항목</span>
@@ -3148,7 +3157,13 @@ function pledgeSheet(id) {
       ${x ? `<button class="btn danger block" type="button" id="pl-del2">다짐 지우기 (녹음·체크 기록도 함께)</button>` : ""}
     </form>`, root => {
     bindSeg(root, "#pl-per"); bindSeg(root, "#pl-own");
-    const ownHelp = () => ($("#pl-own-help", root).textContent = segVal(root, "#pl-own") === "both" ? "둘 다 녹음하고, 둘 다 체크해요." : `내 목소리로 녹음하고 나만 체크해요. ${prof(P()).name}님도 볼 수 있어서 응원받을 수 있어요.`);
+    const shareSw = $("#pl-share", root);
+    shareSw.addEventListener("click", () => { shareSw.setAttribute("aria-checked", shareSw.getAttribute("aria-checked") !== "true"); ownHelp(); });
+    const ownHelp = () => {
+      const both = segVal(root, "#pl-own") === "both", sh = shareSw.getAttribute("aria-checked") === "true";
+      shareSw.hidden = both;
+      $("#pl-own-help", root).textContent = both ? "둘 다 녹음하고, 둘 다 체크해요." : sh ? `내 목소리로 녹음하고 나만 체크해요. ${prof(P()).name}님도 볼 수 있어서 응원받을 수 있어요.` : "내 목소리로 녹음하고 나만 체크해요. 나만 볼 수 있어요.";
+    };
     $("#pl-own", root).addEventListener("change", ownHelp); ownHelp();
     const box = $("#pl-items", root);
     $("#pl-add", root).addEventListener("click", () => { box.insertAdjacentHTML("beforeend", row()); box.lastElementChild.querySelector("input").focus(); });
@@ -3163,28 +3178,40 @@ function pledgeSheet(id) {
       const title = $("#pl-t", root).value.trim(); if (!title) return;
       const its = {}; let order = 0;
       box.querySelectorAll(".pl-edit-row").forEach(r => { const t = r.querySelector("input").value.trim(); if (t) its[r.dataset.k || store.newId()] = { text: t, order: order++ }; });
-      const pid = id || store.newId();
       const owner = segVal(root, "#pl-own") || "both";
+      const shared = owner === "both" || shareSw.getAttribute("aria-checked") === "true";
+      const src = shared ? "shared" : "priv", base = shared ? "" : `private/${S.me}/`;
+      const moving = x && x.src !== src;                        // 공유 ↔ 나만 보기로 바뀌면 녹음·체크도 함께 옮김
+      const pid = id || store.newId();
       const d = { title, owner, memo: $("#pl-m", root).value.trim(), period: segVal(root, "#pl-per") || "day", items: its, by: x?.by || S.me, at: x?.at || Date.now(), updatedAt: Date.now() };
       if (x?.voices) d.voices = x.voices;
-      if (await save(() => store.set(`pledges/${pid}`, d), x ? "다짐을 고쳤어요." : "다짐을 만들었어요 🤝")) {
-        if (!x) logAct(owner === "both" ? `우리의 다짐 ${q(title)}을 만들었어요 🤝` : `나의 다짐 ${q(title)}을 세웠어요 💪 응원해 주세요`);
+      const up = { [`${base}pledges/${pid}`]: d };
+      if (moving) {
+        const ob = plBase(x), oldChecks = (x.src === "priv" ? S.priv.pledgeChecks : S.pledgeChecks)?.[id] || null;
+        let audio = null; try { audio = await store.get(`${ob}pledgeAudio/${id}/${S.me}`); } catch {}
+        Object.assign(up, { [`${ob}pledges/${id}`]: null, [`${ob}pledgeChecks/${id}`]: null, [`${ob}pledgeAudio/${id}/${S.me}`]: null, [`${base}pledgeChecks/${id}`]: oldChecks, [`${base}pledgeAudio/${id}/${S.me}`]: audio });
+        if (x.src === "shared" && owner !== "both") up[`pledgeAudio/${id}/${P()}`] = null;
+      }
+      if (await save(() => store.update("", up), moving ? (shared ? "다짐을 공유했어요." : "다짐을 나만 보기로 바꿨어요.") : x ? "다짐을 고쳤어요." : "다짐을 만들었어요 🤝")) {
+        if (shared && (!x || moving)) logAct(owner === "both" ? `우리의 다짐 ${q(title)}을 만들었어요 🤝` : `나의 다짐 ${q(title)}을 세웠어요 💪 응원해 주세요`);
         closeSheet();
         if (!x) setTimeout(() => recordSheet(pid), 250);
       }
     });
     if (x) armDelete($("#pl-del2", root), async () => {
-      if (await save(() => store.update("", { [`pledges/${id}`]: null, [`pledgeChecks/${id}`]: null, [`pledgeAudio/${id}/${S.me}`]: null, [`pledgeAudio/${id}/${P()}`]: null }), "다짐을 지웠어요.")) closeSheet();
+      const b = plBase(x), up = { [`${b}pledges/${id}`]: null, [`${b}pledgeChecks/${id}`]: null, [`${b}pledgeAudio/${id}/${S.me}`]: null };
+      if (x.src === "shared" && (!x.owner || x.owner === "both")) up[`pledgeAudio/${id}/${P()}`] = null;
+      if (await save(() => store.update("", up), "다짐을 지웠어요.")) closeSheet();
     });
   });
 }
 async function togglePledge(id, itemId) {
-  const x = S.pledges[id]; if (!x) return;
-  const key = pledgeKey({ ...x, id }), on = pledgeChecked({ ...x, id }, key, S.me, itemId);
-  const ok = await save(() => store.set(`pledgeChecks/${id}/${key}/${S.me}/${itemId}`, on ? null : true));
+  const x = findPledge(id); if (!x) return;
+  const key = pledgeKey(x), on = pledgeChecked(x, key, S.me, itemId);
+  const ok = await save(() => store.set(`${plBase(x)}pledgeChecks/${id}/${key}/${S.me}/${itemId}`, on ? null : true));
   if (ok && !on) {
-    const items = pledgeItems(x), all = items.every(it => it.id === itemId || pledgeChecked({ ...x, id }, key, S.me, it.id));
-    if (all) { toast(`${x.period === "week" ? "이번 주" : "오늘"} 다짐을 모두 지켰어요! 🤝`); logAct(`${x.owner && x.owner !== "both" ? "나의 " : ""}${q(x.title)} 다짐을 ${x.period === "week" ? "이번 주" : "오늘"} 모두 지켰어요 ✅`); }
+    const items = pledgeItems(x), all = items.every(it => it.id === itemId || pledgeChecked(x, key, S.me, it.id));
+    if (all) { toast(`${x.period === "week" ? "이번 주" : "오늘"} 다짐을 모두 지켰어요! 🤝`); if (x.src !== "priv") logAct(`${x.owner && x.owner !== "both" ? "나의 " : ""}${q(x.title)} 다짐을 ${x.period === "week" ? "이번 주" : "오늘"} 모두 지켰어요 ✅`); }
   }
 }
 
@@ -3195,7 +3222,7 @@ function pickMime() {
   return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac", "audio/ogg;codecs=opus"].find(m => MediaRecorder.isTypeSupported?.(m)) || "";
 }
 function recordSheet(id) {
-  const x = S.pledges[id]; if (!x) return;
+  const x = findPledge(id); if (!x) return;
   const mime = pickMime();
   openSheet("🎙 다짐 녹음하기", `<div class="detail rec">
     <p class="small" style="margin:0">${esc(x.title)} — 내 목소리로 다짐을 남겨요. 최대 ${PLEDGE_MAX_SEC / 60}분이에요.</p>
@@ -3235,10 +3262,10 @@ function recordSheet(id) {
       const b = $("#rc-save", root); b.disabled = true; b.textContent = "저장하는 중…";
       const data = await blobToB64(blob);
       const ok = await save(() => store.update("", {
-        [`pledgeAudio/${id}/${S.me}`]: { data, mime: blob.type, by: S.me, at: Date.now() },
-        [`pledges/${id}/voices/${S.me}`]: { dur: Math.round(dur), mime: blob.type, size: blob.size, at: Date.now() }
+        [`${plBase(x)}pledgeAudio/${id}/${S.me}`]: { data, mime: blob.type, by: S.me, at: Date.now() },
+        [`${plBase(x)}pledges/${id}/voices/${S.me}`]: { dur: Math.round(dur), mime: blob.type, size: blob.size, at: Date.now() }
       }), "목소리를 저장했어요 🎙");
-      if (ok) { logAct(`${q(x.title)} 다짐을 목소리로 남겼어요 🎙`); closeSheet(); } else { b.disabled = false; b.textContent = "이 목소리로 저장"; }
+      if (ok) { if (x.src !== "priv") logAct(`${q(x.title)} 다짐을 목소리로 남겼어요 🎙`); closeSheet(); } else { b.disabled = false; b.textContent = "이 목소리로 저장"; }
     });
     const obs = new MutationObserver(() => { if (!document.body.contains(root)) { stop(); stopAll(); obs.disconnect(); } });
     obs.observe(document.body, { childList: true, subtree: true });
@@ -3251,7 +3278,7 @@ async function playPledge(id, slot, btn) {
   let el = audioCache[k]?.el;
   if (!el) {
     btn.disabled = true; const old = btn.innerHTML; btn.textContent = "불러오는 중…";
-    let a = null; try { a = await store.get(`pledgeAudio/${id}/${slot}`); } catch (e) { console.warn(e); }
+    let a = null; try { a = await store.get(`${plBase(findPledge(id))}pledgeAudio/${id}/${slot}`); } catch (e) { console.warn(e); }
     btn.disabled = false; btn.innerHTML = old;
     if (!a?.data) return toast("녹음을 불러오지 못했어요.");
     el = new Audio(`data:${a.mime || "audio/webm"};base64,${a.data}`);
