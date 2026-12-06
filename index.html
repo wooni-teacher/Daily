@@ -666,6 +666,8 @@ button.bar:hover .track{outline:2px solid var(--line)}
 .rec-btn.on{background:var(--b);font-size:30px;animation:beat 1.2s ease-in-out infinite}
 .rec-time{font-family:var(--f-display);font-size:28px;font-weight:700}
 #rc-audio{width:100%}
+.pledge.solo.a{border-top-color:var(--a)} .pledge.solo.b{border-top-color:var(--b)}
+.pl-who.one{width:46px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
@@ -3088,6 +3090,9 @@ function pledgeRate(x, s, days = 7) {
 }
 function pledgeCard(x) {
   const items = pledgeItems(x), key = pledgeKey(x), days = diffDays(ds(new Date(x.at || Date.now())), todayStr()) + 1;
+  const own = x.owner && x.owner !== "both" ? x.owner : null;            // 개인 다짐이면 그 사람 슬롯
+  const who = own ? [own] : ["a", "b"].filter(s => S.slots[s]);
+  const canEdit = !own || own === S.me;
   const voice = s => {
     const v = x.voices?.[s], mine = s === S.me;
     return `<div class="pv-row ${s}"><span class="ava ${s}">${esc(prof(s).avatar)}</span>
@@ -3096,35 +3101,40 @@ function pledgeCard(x) {
   };
   const rate = s => { const r = pledgeRate(x, s); return r === null ? "" : `<span class="pl-rate ${s}">${esc(prof(s).avatar)} 최근 7일 <b>${r}%</b></span>`; };
   const doneMine = items.filter(it => pledgeChecked(x, key, S.me, it.id)).length;
-  return `<article class="card pledge">
-    <div class="pl-head"><div style="min-width:0"><div class="eyebrow">🤝 우리의 다짐 · ${days}일째</div><h3 class="pl-title">${esc(x.title)}</h3></div>
-      <button class="goal-more" data-act="pledge-edit" data-id="${x.id}" aria-label="다짐 고치기">⋯</button></div>
+  return `<article class="card pledge ${own ? "solo " + own : ""}">
+    <div class="pl-head"><div style="min-width:0"><div class="eyebrow">${own ? `${esc(prof(own).avatar)} ${own === S.me ? "나의 다짐" : `${esc(prof(own).name)}님의 다짐`}` : "🤝 우리의 다짐"} · ${days}일째</div><h3 class="pl-title">${esc(x.title)}</h3></div>
+      ${canEdit ? `<button class="goal-more" data-act="pledge-edit" data-id="${x.id}" aria-label="다짐 고치기">⋯</button>` : ""}</div>
     ${x.memo ? `<p class="pl-memo">${esc(x.memo)}</p>` : ""}
-    <div class="pv">${["a", "b"].filter(s => S.slots[s]).sort(s => (s === S.me ? -1 : 1)).map(voice).join("")}</div>
+    <div class="pv">${[...who].sort(s => (s === S.me ? -1 : 1)).map(voice).join("")}</div>
     ${items.length ? `<div class="pl-check">
-      <div class="pl-check-h"><b>${x.period === "week" ? "이번 주" : "오늘"} 잘 지켰나요?</b><span class="small">${doneMine}/${items.length}</span>
-        <span class="pl-who">${["a", "b"].filter(s => S.slots[s]).map(s => `<i class="${s}">${esc(prof(s).avatar)}</i>`).join("")}</span></div>
+      <div class="pl-check-h"><b>${x.period === "week" ? "이번 주" : "오늘"} 잘 지켰나요?</b><span class="small">${own && own !== S.me ? items.filter(it => pledgeChecked(x, key, own, it.id)).length : doneMine}/${items.length}</span>
+        <span class="pl-who ${own ? "one" : ""}">${who.map(s => `<i class="${s}">${esc(prof(s).avatar)}</i>`).join("")}</span></div>
       ${items.map(it => `<div class="pl-item"><span class="pl-text">${esc(it.text)}</span>
-        ${["a", "b"].filter(s => S.slots[s]).map(s => { const on = pledgeChecked(x, key, s, it.id);
+        ${who.map(s => { const on = pledgeChecked(x, key, s, it.id);
           return s === S.me ? `<button class="check sm ${on ? "on" : ""}" data-act="pledge-check" data-id="${x.id}" data-item="${it.id}" aria-pressed="${on}" aria-label="${esc(it.text)} ${on ? "체크 취소" : "지켰어요"}">${ic("check")}</button>`
             : `<span class="check sm ro ${on ? "on" : ""}" aria-label="${esc(prof(s).name)} ${on ? "지켰어요" : "아직"}">${on ? ic("check") : ""}</span>`; }).join("")}
       </div>`).join("")}
-      <div class="pl-rates">${["a", "b"].filter(s => S.slots[s]).map(rate).join("")}</div>
-    </div>` : `<button class="btn ghost sm block" data-act="pledge-edit" data-id="${x.id}">${ic("plus", "sm")}지킬 항목(체크리스트) 추가</button>`}
+      <div class="pl-rates">${who.map(rate).join("")}</div>
+    </div>` : canEdit ? `<button class="btn ghost sm block" data-act="pledge-edit" data-id="${x.id}">${ic("plus", "sm")}지킬 항목(체크리스트) 추가</button>` : ""}
   </article>`;
 }
 function pledgeSection() {
-  const list = pledgeList();
-  return `<h2 class="h2">🤝 우리의 다짐 <span class="count">${list.length}</span><button class="link tg-add" data-act="pledge-new">${ic("plus", "sm")}다짐 만들기</button></h2>
+  const rank = x => (!x.owner || x.owner === "both" ? 0 : x.owner === S.me ? 1 : 2);
+  const list = pledgeList().sort((a, b) => rank(a) - rank(b) || (a.at || 0) - (b.at || 0));
+  return `<h2 class="h2">🤝 다짐 <span class="count">${list.length}</span><button class="link tg-add" data-act="pledge-new">${ic("plus", "sm")}다짐 만들기</button></h2>
     ${list.length ? `<div class="grid-2">${list.map(pledgeCard).join("")}</div>`
-      : `<button class="card diary-cta" data-act="pledge-new">🤝<span><b>우리의 다짐 만들기</b><span class="small">둘이 함께 지킬 약속을 적고, 서로의 목소리로 녹음해 두세요</span></span>${ic("right")}</button>`}`;
+      : `<button class="card diary-cta" data-act="pledge-new">🤝<span><b>우리의 다짐 만들기</b><span class="small">둘이 함께 지킬 약속이나 나만의 다짐을 적고, 목소리로 녹음해 두세요</span></span>${ic("right")}</button>`}`;
 }
 function pledgeSheet(id) {
   const x = id ? S.pledges[id] : null, items = x ? pledgeItems(x) : [{ text: "" }, { text: "" }, { text: "" }];
   const ideas = ["서운한 건 그날 말하기", "하루 한 번 고맙다고 말하기", "다툴 때 목소리 높이지 않기", "자기 전 10분 대화하기", "약속 시간 지키기"];
   const row = (t = "", k = "") => `<div class="pl-edit-row" data-k="${esc(k)}"><input class="input" maxlength="60" value="${esc(t)}" placeholder="예: 서운한 건 그날 말하기" aria-label="지킬 항목"><button type="button" class="x" data-rm aria-label="항목 지우기">${ic("x")}</button></div>`;
-  openSheet(x ? "다짐 고치기" : "🤝 우리의 다짐 만들기", `
+  openSheet(x ? "다짐 고치기" : "🤝 다짐 만들기", `
     <form class="form" id="pl-form2">
+      <div class="field"><span class="lbl">누구의 다짐인가요?</span><div class="seg" id="pl-own" style="display:flex">
+        <button type="button" data-v="both" aria-pressed="${!x?.owner || x.owner === "both"}" style="flex:1">🤝 우리 함께</button>
+        <button type="button" data-v="${S.me}" aria-pressed="${x?.owner === S.me}" style="flex:1">${esc(prof(S.me).avatar)} 나의 다짐</button></div>
+        <span class="small" id="pl-own-help"></span></div>
       <div class="field"><label for="pl-t">다짐 제목</label><input class="input" id="pl-t" maxlength="40" required value="${esc(x?.title)}" placeholder="예: 우리 600일의 약속"></div>
       <div class="field"><label for="pl-m">다짐 내용 (선택)</label><textarea class="input" id="pl-m" maxlength="500" placeholder="둘이 함께 정한 마음을 적어요. 녹음할 때 이 글을 보고 읽어도 좋아요.">${esc(x?.memo)}</textarea></div>
       <div class="field"><span class="lbl">지키고 있는지 체크할 항목</span>
@@ -3137,7 +3147,9 @@ function pledgeSheet(id) {
       <button class="btn both block" type="submit">${x ? "저장하기" : "다짐 만들기"}</button>
       ${x ? `<button class="btn danger block" type="button" id="pl-del2">다짐 지우기 (녹음·체크 기록도 함께)</button>` : ""}
     </form>`, root => {
-    bindSeg(root, "#pl-per");
+    bindSeg(root, "#pl-per"); bindSeg(root, "#pl-own");
+    const ownHelp = () => ($("#pl-own-help", root).textContent = segVal(root, "#pl-own") === "both" ? "둘 다 녹음하고, 둘 다 체크해요." : `내 목소리로 녹음하고 나만 체크해요. ${prof(P()).name}님도 볼 수 있어서 응원받을 수 있어요.`);
+    $("#pl-own", root).addEventListener("change", ownHelp); ownHelp();
     const box = $("#pl-items", root);
     $("#pl-add", root).addEventListener("click", () => { box.insertAdjacentHTML("beforeend", row()); box.lastElementChild.querySelector("input").focus(); });
     box.addEventListener("click", e => { if (e.target.closest("[data-rm]")) e.target.closest(".pl-edit-row").remove(); });
@@ -3152,10 +3164,11 @@ function pledgeSheet(id) {
       const its = {}; let order = 0;
       box.querySelectorAll(".pl-edit-row").forEach(r => { const t = r.querySelector("input").value.trim(); if (t) its[r.dataset.k || store.newId()] = { text: t, order: order++ }; });
       const pid = id || store.newId();
-      const d = { title, memo: $("#pl-m", root).value.trim(), period: segVal(root, "#pl-per") || "day", items: its, by: x?.by || S.me, at: x?.at || Date.now(), updatedAt: Date.now() };
+      const owner = segVal(root, "#pl-own") || "both";
+      const d = { title, owner, memo: $("#pl-m", root).value.trim(), period: segVal(root, "#pl-per") || "day", items: its, by: x?.by || S.me, at: x?.at || Date.now(), updatedAt: Date.now() };
       if (x?.voices) d.voices = x.voices;
       if (await save(() => store.set(`pledges/${pid}`, d), x ? "다짐을 고쳤어요." : "다짐을 만들었어요 🤝")) {
-        if (!x) logAct(`우리의 다짐 ${q(title)}을 만들었어요 🤝`);
+        if (!x) logAct(owner === "both" ? `우리의 다짐 ${q(title)}을 만들었어요 🤝` : `나의 다짐 ${q(title)}을 세웠어요 💪 응원해 주세요`);
         closeSheet();
         if (!x) setTimeout(() => recordSheet(pid), 250);
       }
@@ -3171,7 +3184,7 @@ async function togglePledge(id, itemId) {
   const ok = await save(() => store.set(`pledgeChecks/${id}/${key}/${S.me}/${itemId}`, on ? null : true));
   if (ok && !on) {
     const items = pledgeItems(x), all = items.every(it => it.id === itemId || pledgeChecked({ ...x, id }, key, S.me, it.id));
-    if (all) { toast(`${x.period === "week" ? "이번 주" : "오늘"} 다짐을 모두 지켰어요! 🤝`); logAct(`${q(x.title)} 다짐을 ${x.period === "week" ? "이번 주" : "오늘"} 모두 지켰어요 ✅`); }
+    if (all) { toast(`${x.period === "week" ? "이번 주" : "오늘"} 다짐을 모두 지켰어요! 🤝`); logAct(`${x.owner && x.owner !== "both" ? "나의 " : ""}${q(x.title)} 다짐을 ${x.period === "week" ? "이번 주" : "오늘"} 모두 지켰어요 ✅`); }
   }
 }
 
