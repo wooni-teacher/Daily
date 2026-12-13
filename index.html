@@ -299,6 +299,17 @@ textarea.input{min-height:84px;resize:vertical}
 .hero-count b{font-family:var(--f-display);font-size:22px;line-height:1.25;letter-spacing:-.01em}
 .anniv-line{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:var(--tap);padding:8px 12px;border-radius:12px;background:var(--surface2);text-align:left;font-size:14px}
 .anniv-line > span:first-child{min-width:0}
+.dday-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media (min-width:700px){.dday-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.dday-tile{position:relative;display:grid;gap:2px;align-content:start;text-align:left;padding:12px 14px;border-radius:16px;background:var(--surface2);min-height:104px}
+.dday-tile .dd-emo{position:absolute;top:10px;right:12px;font-size:22px}
+.dday-tile .dd-big{font-family:var(--f-display);font-size:26px;font-weight:800;line-height:1.15;letter-spacing:-.01em}
+.dday-tile .dd-title{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:4px}
+.dday-tile .dd-date{font-size:12px;color:var(--muted)}
+.dday-tile.first{background:var(--both-soft)}.dday-tile.first .dd-big{color:var(--both)}
+.dday-tile.today{background:var(--both);color:#fff}.dday-tile.today .dd-big,.dday-tile.today .dd-date{color:#fff}
+.dday-tile.since .dd-big{color:var(--ink);font-size:22px}
+.dday-add{justify-self:start}
 .bubbles{display:grid;gap:8px}
 .bubble{display:grid;gap:2px;text-align:left;max-width:88%;padding:10px 14px;border-radius:18px;font-size:15px}
 .bubble.them{background:var(--b-soft);border-bottom-left-radius:6px;justify-self:start}
@@ -927,6 +938,8 @@ function sampleData(me, includePartnerOwned) {
     out["info"] = { startDate: d(-511) };
     out[`anniv/${id()}`] = { title: `${"우니"} 생일`, date: d(23).replace(/^\d{4}/, "1997"), yearly: true, emoji: "🎂" };
     out[`anniv/${id()}`] = { title: "처음 여행 간 날", date: d(-300), yearly: true, emoji: "🧳" };
+    out[`anniv/${id()}`] = { title: "제주 여행", date: d(40), yearly: false, mode: "once", emoji: "✈️" };
+    out[`anniv/${id()}`] = { title: "함께 운동 시작", date: d(-45), yearly: false, mode: "since", emoji: "🌱" };
     const now = Date.now(), H = 3600000;
     out[`notes/${id()}`] = { by: me, text: "오늘 회의 잘하고 와! 화이팅 💪", at: now - 6 * H };
     out[`notes/${id()}`] = { by: pt, text: "저녁 파스타 너무 기대돼 🍝", at: now - 2 * H };
@@ -1086,13 +1099,18 @@ function annivBetween(a, b) {
     for (let y = y0; y <= y1; y++) if (y > sy) out.push({ date: `${y}${s.slice(4)}`, title: `${y - sy}주년`, emoji: "💍" });
   }
   for (const [id, x] of entries(S.anniv)) {
-    if (!x.date) continue;
+    if (!x.date || x.mode === "since") continue;
     if (x.yearly) { for (let y = y0; y <= y1; y++) out.push({ id, date: `${y}${x.date.slice(4)}`, title: x.title, emoji: x.emoji || "🎉" }); }
     else out.push({ id, date: x.date, title: x.title, emoji: x.emoji || "🎉" });
   }
   return out.filter(x => x.date >= a && x.date <= b).sort((p, q) => p.date.localeCompare(q.date));
 }
 const upcomingAnniv = (limit = 3) => annivBetween(todayStr(), addDays(todayStr(), 800)).slice(0, limit);
+// 그날부터 세는 디데이(예: 금연 시작, 이사 온 날) — 첫날을 1일째로 셈
+const sinceList = () => entries(S.anniv).filter(([, x]) => x.mode === "since" && x.date && x.date <= todayStr())
+  .map(([id, x]) => ({ id, date: x.date, title: x.title, emoji: x.emoji || "⭐", since: diffDays(x.date, todayStr()) + 1 }))
+  .sort((p, q) => p.date.localeCompare(q.date));
+const annivMode = x => x.mode || (x.yearly ? "yearly" : "once");
 const ddayText = d => { const n = diffDays(todayStr(), d); return n === 0 ? "오늘!" : `D-${n}`; };
 const unseenActs = () => entries(S.activity).filter(([, a]) => a.by === P() && a.at > (S.slots[S.me]?.lastSeen || 0)).sort((a, b) => b[1].at - a[1].at);
 function ago(at) { const m = Math.round((Date.now() - at) / 60000); if (m < 1) return "방금"; if (m < 60) return `${m}분 전`; const h = Math.round(m / 60); if (h < 24) return `${h}시간 전`; return `${Math.round(h / 24)}일 전`; }
@@ -1186,21 +1204,22 @@ function relTime(t) {
 }
 
 function coupleHero() {
-  const n = dayCount(), up = upcomingAnniv(1)[0];
-  const notes = entries(S.notes).sort((a, b) => b[1].at - a[1].at);
-  const theirs = notes.find(([, x]) => x.by === P()), mine = notes.find(([, x]) => x.by === S.me);
-  const bubble = (nt, side) => nt ? `<button class="bubble ${side}" data-act="note">
-      <span class="bubble-who">${esc(prof(nt[1].by).avatar)} ${esc(prof(nt[1].by).name)} · ${ago(nt[1].at)}</span>
-      <span class="bubble-text">${esc(nt[1].text)}</span></button>` : "";
+  const n = dayCount(), since = sinceList().slice(0, 2), ups = upcomingAnniv(4 - since.length);
+  const tiles = [...ups.map(a => ({ ...a, big: ddayText(a.date), sub: `${fmtShort(a.date)}`, today: a.date === todayStr() })),
+    ...since.map(a => ({ ...a, big: `${a.since.toLocaleString()}일째`, sub: `${fmtShort(a.date)}부터`, up: true }))].slice(0, 4);
   return `<section class="hero" aria-label="우리 둘">
     <div class="hero-top">
       <span class="hero-avas"><span class="ava ${S.me}">${esc(prof(S.me).avatar)}</span><span class="ava ${P()}">${esc(prof(P()).avatar)}</span></span>
       <div class="hero-count">${n ? `<span class="small">${esc(prof(S.me).name)} ♥ ${esc(prof(P()).name)}</span><b>함께한 지 ${n.toLocaleString()}일째</b>`
         : `<button class="link" data-act="anniv">처음 만난 날을 입력하면 함께한 날을 세어 줘요</button>`}</div>
     </div>
-    ${up ? `<button class="anniv-line" data-act="anniv"><span>${up.emoji} 다음 기념일 <b>${esc(up.title)}</b> · ${fmtShort(up.date)}</span><span class="pill dday">${ddayText(up.date)}</span></button>` : ""}
-    <div class="bubbles">${bubble(theirs, "them")}${bubble(mine, "me")}
-      <button class="btn sm ghost note-btn" data-act="note">${ic("note", "sm")}${mine || theirs ? "한마디 남기기" : `${esc(prof(P()).name)}님에게 한마디 남기기`}</button></div>
+    ${tiles.length ? `<div class="dday-grid">${tiles.map((t, i) => `
+      <button class="dday-tile${i === 0 && !t.up ? " first" : ""}${t.today ? " today" : ""}${t.up ? " since" : ""}" data-act="anniv" aria-label="${esc(t.title)} ${t.sub} ${t.big}">
+        <span class="dd-emo" aria-hidden="true">${t.emoji}</span>
+        <span class="dd-big">${t.big}</span>
+        <span class="dd-title">${esc(t.title)}</span>
+        <span class="dd-date">${t.sub}</span></button>`).join("")}</div>` : ""}
+    <button class="btn sm ghost dday-add" data-act="anniv">${ic("plus", "sm")}${tiles.length ? "기념일·디데이 관리" : "기념일·디데이 추가하기"}</button>
   </section>`;
 }
 
@@ -2027,23 +2046,30 @@ function noteSheet() {
 
 function annivSheet() {
   const list = entries(S.anniv).sort((a, b) => a[1].date.slice(5).localeCompare(b[1].date.slice(5)));
-  const up = upcomingAnniv(6);
-  openSheet("우리 기념일", `<div class="form">
+  const up = upcomingAnniv(6), since = sinceList();
+  const modeTxt = { yearly: " (매년)", once: " (디데이)", since: " (부터 세기)" };
+  openSheet("기념일·디데이", `<div class="form">
     <div class="field"><label for="an-start">처음 만난 날 (사귄 날)</label><input class="input" type="date" id="an-start" value="${S.info?.startDate || ""}">
       <span class="small">이 날을 1일로 세어요. 100일 단위와 매년 주년을 자동으로 알려줘요.</span></div>
     <button class="btn primary block" id="an-save-start">저장</button>
-    ${up.length ? `<div class="field"><span class="lbl">다가오는 날</span>${up.map(a => `<div class="detail-row" style="justify-content:space-between"><span>${a.emoji} ${esc(a.title)} · ${fmtShort(a.date)}</span><span class="pill dday">${ddayText(a.date)}</span></div>`).join("")}</div>` : ""}
-    <div class="field"><span class="lbl">직접 추가한 기념일</span>
-      ${list.length ? list.map(([id, a]) => `<div class="detail-row" style="justify-content:space-between;align-items:center"><span>${a.emoji || "🎉"} ${esc(a.title)} · ${+a.date.slice(5, 7)}월 ${+a.date.slice(8)}일${a.yearly ? " (매년)" : ""}</span><button class="btn ghost sm" data-del="${id}">지우기</button></div>`).join("") : `<span class="small">생일이나 처음 여행 간 날 같은 날을 추가해 보세요.</span>`}</div>
+    ${up.length ? `<div class="field"><span class="lbl">다가오는 날</span>${up.map(a => `<div class="detail-row" style="justify-content:space-between"><span>${a.emoji} ${esc(a.title)} · ${fmtShort(a.date)}</span><span class="pill dday">${ddayText(a.date)}</span></div>`).join("")}
+      ${since.map(a => `<div class="detail-row" style="justify-content:space-between"><span>${a.emoji} ${esc(a.title)} · ${fmtShort(a.date)}부터</span><span class="pill dday">${a.since.toLocaleString()}일째</span></div>`).join("")}</div>` : ""}
+    <div class="field"><span class="lbl">직접 추가한 날</span>
+      ${list.length ? list.map(([id, a]) => `<div class="detail-row" style="justify-content:space-between;align-items:center"><span>${a.emoji || "🎉"} ${esc(a.title)} · ${annivMode(a) === "yearly" ? "" : `${a.date.slice(0, 4)}년 `}${+a.date.slice(5, 7)}월 ${+a.date.slice(8)}일${modeTxt[annivMode(a)]}</span><button class="btn ghost sm" data-del="${id}">지우기</button></div>`).join("") : `<span class="small">생일, 여행 가는 날, 시험일 같은 날을 추가해 보세요. 첫 화면에 크게 보여요.</span>`}</div>
     <form class="form" id="an-form" style="gap:12px">
-      <div class="emoji-pick" id="an-emo">${["🎂", "💍", "🧳", "🌸", "🎉", "⭐"].map((x, i) => `<button type="button" data-v="${x}" aria-pressed="${i === 0}" aria-label="${x}">${x}</button>`).join("")}</div>
-      <div class="two"><div class="field"><label for="an-title">이름</label><input class="input" id="an-title" maxlength="20" required placeholder="예: 우니 생일"></div>
+      <div class="field"><span class="lbl">어떤 날인가요?</span><div class="seg" id="an-mode" style="display:flex">
+        <button type="button" data-v="yearly" aria-pressed="true" style="flex:1">🎂 매년 기념일</button>
+        <button type="button" data-v="once" aria-pressed="false" style="flex:1">⏳ 디데이</button>
+        <button type="button" data-v="since" aria-pressed="false" style="flex:1">🌱 그날부터</button></div>
+        <span class="small" id="an-mode-help"></span></div>
+      <div class="emoji-pick" id="an-emo">${["🎂", "💍", "🧳", "✈️", "🌸", "🎉", "⭐", "📚"].map((x, i) => `<button type="button" data-v="${x}" aria-pressed="${i === 0}" aria-label="${x}">${x}</button>`).join("")}</div>
+      <div class="two"><div class="field"><label for="an-title">이름</label><input class="input" id="an-title" maxlength="20" required placeholder="예: ${esc(prof(P()).name)} 생일"></div>
         <div class="field"><label for="an-date">날짜</label><input class="input" type="date" id="an-date" required></div></div>
-      <button type="button" class="switch" id="an-yearly" role="switch" aria-checked="true"><span class="t"><b>매년 반복</b><span>생일처럼 해마다 돌아오는 날</span></span><span class="knob"></span></button>
-      <button class="btn both block" type="submit">${ic("plus")}기념일 추가</button>
+      <button class="btn both block" type="submit">${ic("plus")}추가하기</button>
     </form></div>`, root => {
-    bindSeg(root, "#an-emo");
-    $("#an-yearly", root).addEventListener("click", e => { const s = e.currentTarget; s.setAttribute("aria-checked", s.getAttribute("aria-checked") !== "true"); });
+    bindSeg(root, "#an-emo"); bindSeg(root, "#an-mode");
+    const modeHelp = () => ($("#an-mode-help", root).textContent = { yearly: "생일처럼 해마다 돌아오는 날이에요. 다가오면 D-day를 세어요.", once: "여행, 시험처럼 한 번 오는 날까지 남은 날을 세어요.", since: "금연 시작, 이사 온 날처럼 그날부터 며칠째인지 세어요." }[segVal(root, "#an-mode")]);
+    modeHelp(); $("#an-mode", root).addEventListener("click", () => setTimeout(modeHelp));
     $("#an-save-start", root).addEventListener("click", async () => {
       const v = $("#an-start", root).value; if (!v) return toast("날짜를 골라 주세요.");
       if (v > todayStr()) return toast("오늘이나 지난 날짜를 골라 주세요.");
@@ -2052,9 +2078,12 @@ function annivSheet() {
     root.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => { if (await save(() => store.remove(`anniv/${b.dataset.del}`), "지웠어요.")) closeSheet(); }));
     $("#an-form", root).addEventListener("submit", async e => {
       e.preventDefault();
-      const a = { title: $("#an-title", root).value.trim(), date: $("#an-date", root).value, yearly: $("#an-yearly", root).getAttribute("aria-checked") === "true", emoji: segVal(root, "#an-emo") || "🎉" };
+      const mode = segVal(root, "#an-mode") || "yearly";
+      const a = { title: $("#an-title", root).value.trim(), date: $("#an-date", root).value, yearly: mode === "yearly", mode, emoji: segVal(root, "#an-emo") || "🎉" };
       if (!a.title || !a.date) return;
-      if (await save(() => store.set(`anniv/${store.newId()}`, a), "기념일을 추가했어요.")) { logAct(`${q(a.title)} 기념일을 추가했어요`); closeSheet(); }
+      if (mode === "once" && a.date < todayStr()) return toast("디데이는 오늘이나 앞으로 올 날짜를 골라 주세요.");
+      if (mode === "since" && a.date > todayStr()) return toast("'그날부터'는 오늘이나 지난 날짜를 골라 주세요.");
+      if (await save(() => store.set(`anniv/${store.newId()}`, a), "기념일을 추가했어요.")) { logAct(`${q(a.title)} ${mode === "yearly" ? "기념일을" : "디데이를"} 추가했어요`); closeSheet(); }
     });
   });
 }
@@ -2985,7 +3014,7 @@ function notifySection() {
          <div class="actions"><button class="btn" id="st-push-test">테스트 알림</button><button class="btn ghost" id="st-push-off">이 기기 알림 끄기</button></div>`
       : `<button class="btn both block" id="st-push-on">${ic("bell")}이 기기에서 알림 받기</button>`)
       : `<div class="note">${ic("info", "sm")}<span>${esc(st.msg)}</span></div>`}
-    ${sw("partner", `${esc(prof(P()).name)}님 소식`, "일정·계획·한마디·반응을 바꾸면 알려줘요")}
+    ${sw("partner", `${esc(prof(P()).name)}님 소식`, "일정·계획·기록·반응을 바꾸면 알려줘요")}
     ${sw("before", "일정 시작 전", "내 일정과 함께하는 일정이 20분 안에 시작하면 알려줘요")}
     ${sw("check", "저녁 9시 체크 알림", "오늘 체크 안 한 목표가 있으면 알려줘요")}
   </div>`;
@@ -3007,7 +3036,7 @@ function celebrateStats() {
   const n = o => Object.keys(o || {}).length;
   const together = entries(S.events).filter(([, e]) => e.type === "together").length + entries(S.plans).filter(([, p]) => p.status === "confirmed").length;
   return [["💌", "서로 남긴 감사", n(S.thanks)], ["💞", "함께한 계획·일정", together], ["✏️", "쓴 일기", n(S.diary) + n(S.priv.diary)],
-    ["📖", "나눈 큐티", n(S.qt)], ["💬", "주고받은 한마디", n(S.notes)], ["💗", "알게 된 취향", n(S.likes)]];
+    ["📖", "나눈 큐티", n(S.qt)], ["🤝", "함께 세운 다짐", n(S.pledges)], ["💗", "알게 된 취향", n(S.likes)]];
 }
 function showCelebration(a) {
   const num = milestoneNum(a), t = todayStr(), next = num ? `${num + 100}일` : "";
