@@ -46,13 +46,15 @@ function payload(e, date, shared) {
   return p;
 }
 // Only the current slot's own private/shared events go to that Google account.
-// A partner's shared event is visible in Daily, but remains in their own primary calendar.
+// The other slot's explicitly shared events may also be copied to a separate owned calendar.
+// The other slot's private path is never read.
 export function buildSyncItems({privateEvents,events,plans,me}, start = today()) {
   const base = [], end = shift(start, 365), past = shift(start, -30);
   for (const [id,e] of entries(privateEvents)) if (e) base.push({id,e,target:"primary",kind:"event"});
   for (const [id,e] of entries(events)) if (e) {
     if (e.type === "together") base.push({id,e,target:"shared",kind:"event"});
     else if (e.type === "shared" && e.owner === me) base.push({id,e,target:"primary",kind:"event"});
+    else if (e.type === "shared" && e.owner === (me === "a" ? "b" : "a")) base.push({id,e,target:"partner",kind:"event"});
   }
   for (const [id,e] of entries(plans)) if (e?.status === "confirmed") base.push({id,e,target:"shared",kind:"plan"});
   const out = [];
@@ -77,13 +79,13 @@ function loadGoogle() {
   });
 }
 export function createCalendarSync({getContext,onChange,notify}) {
-  let token=null, expires=0, primary=null, shared=null, session=null, active=false, busy=false, pending=false, timer=null, expiryTimer=null, oauthAttempt=0, controller=null, status="Google 계정을 연결해 주세요.", ready=false;
+  let token=null, expires=0, primary=null, shared=null, partner=null, session=null, active=false, busy=false, pending=false, timer=null, expiryTimer=null, oauthAttempt=0, controller=null, status="Google 계정을 연결해 주세요.", ready=false;
   const ctxKey = c=>c && c.mode==="live" ? JSON.stringify([c.code,c.me,c.uid]) : null;
   const valid = ()=>!!token && Date.now()<expires && session && ctxKey(getContext())===session;
-  const state=()=>({ready,connected:valid(),active:valid()&&active,busy,primary:primary?.id||"",shared:shared?.summaryOverride||shared?.summary||"",status});
+  const state=()=>({ready,connected:valid(),active:valid()&&active,busy,primary:primary?.id||"",shared:shared?.summaryOverride||shared?.summary||"",partner:partner?.summaryOverride||partner?.summary||"",status});
   const emit = ()=>onChange?.(state());
   function clear(message="Google 계정을 연결해 주세요."){
-    oauthAttempt++; clearTimeout(timer);clearTimeout(expiryTimer);controller?.abort();controller=null; token=null;expires=0;primary=null;shared=null;session=null;active=false;pending=false;busy=false;status=message;emit();
+    oauthAttempt++; clearTimeout(timer);clearTimeout(expiryTimer);controller?.abort();controller=null; token=null;expires=0;primary=null;shared=null;partner=null;session=null;active=false;pending=false;busy=false;status=message;emit();
   }
   async function load() { if (!ready) { await loadGoogle();ready=true;emit(); } }
   async function call(path,query={},method="GET",body) {
@@ -120,6 +122,9 @@ export function createCalendarSync({getContext,onChange,notify}) {
             const choices=list.filter(c=>!c.primary&&matchesShared(c));
             if(!primary||choices.length!==1)throw new Error("기본 캘린더 또는 우니❤️슷하 공동 캘린더를 하나로 확인하지 못했어요. 공유 초대 및 캘린더 이름을 확인해 주세요.");
             shared=choices[0];
+            // Only the signed-in account's own, separately created 이슷하 calendar is eligible.
+            const partnerChoices=list.filter(c=>!c.primary&&c.id!==shared.id&&c.accessRole==="owner"&&keyName(c.summary)==="이슷하");
+            partner=partnerChoices.length===1?partnerChoices[0]:null;
             busy=false;status="연결할 Google 계정과 공동 캘린더를 확인한 뒤 동기화를 시작해 주세요.";emit();
           } catch(e) {if(attempt===oauthAttempt)clear(e.message);}
         }});
@@ -137,7 +142,7 @@ export function createCalendarSync({getContext,onChange,notify}) {
       timeKey(existing.start)===timeKey(body.start)&&timeKey(existing.end)===timeKey(body.end) &&
       (existing.visibility||"default")===body.visibility&&existing.reminders?.useDefault===true;
   };
-  async function reconcile(cal,marker,desired,window,check) {
+  async function reconcile(cal,marker,desired,window,check,preserveOld=true) {
     const path="/calendars/"+encodeURIComponent(cal.id)+"/events";
     const existing=await pages(path,{privateExtendedProperty:"dailySync="+marker,maxResults:2500,showDeleted:false});
     check();
@@ -168,7 +173,7 @@ export function createCalendarSync({getContext,onChange,notify}) {
     for(const [k,group] of groups) if(!keep.has(k)){
       for(const x of group){
         check();const prop=x.extendedProperties.private;
-        if(prop.dailyRepeat==="1" && prop.dailyDate < window.past)continue;
+        if(preserveOld && prop.dailyRepeat==="1" && prop.dailyDate < window.past)continue;
         await call(path+"/"+encodeURIComponent(x.id),{},"DELETE");changes++;
       }
     }
@@ -186,8 +191,9 @@ export function createCalendarSync({getContext,onChange,notify}) {
       const win=buildSyncItems({privateEvents,events,plans,me:context.me});
       const pmark=await hash("Daily-v1:"+context.code+":primary:"+context.me),smark=await hash("Daily-v1:"+context.code+":shared");
       // Shared first: removal or visibility reduction cannot be delayed by a primary-calendar error.
-      const n=await reconcile(shared,smark,win.items.filter(x=>x.target==="shared"),win,check)+await reconcile(primary,pmark,win.items.filter(x=>x.target==="primary"),win,check);
-      check();status=n?"동기화 완료 · "+n+"건 반영":"동기화 완료 · 변경 사항 없음";
+      let n=await reconcile(shared,smark,win.items.filter(x=>x.target==="shared"),win,check)+await reconcile(primary,pmark,win.items.filter(x=>x.target==="primary"),win,check);
+      if(partner){const mark=await hash("Daily-v1:"+context.code+":partner:"+context.me);n+=await reconcile(partner,mark,win.items.filter(x=>x.target==="partner"),win,check,false);}
+      check();status=(n?"동기화 완료 · "+n+"건 반영":"동기화 완료 · 변경 사항 없음")+(partner?"":" · 이슷하 캘린더 미연결");
       notify?.(status);
     }catch(e){if(attempt===oauthAttempt)status=e.message||"동기화에 실패했어요. 다시 시도해 주세요.";}
     finally{if(attempt===oauthAttempt){busy=false;emit();if(pending)queue();}}
