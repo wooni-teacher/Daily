@@ -2961,6 +2961,7 @@ function updateGoogleCalendarSheet(st) {
   $("#gc-status", root).textContent = st.status;
   $("#gc-primary", root).textContent = st.primary || "연결 후 확인";
   $("#gc-shared", root).textContent = st.shared || "연결 후 확인";
+  $("#gc-partner", root).textContent = st.partner || (st.connected ? "이슷하 캘린더가 없거나 이름이 중복되어 미연결" : "연결 후 확인");
   $("#gc-connect", root).hidden = st.connected;
   $("#gc-connect", root).disabled = !st.ready || st.busy;
   $("#gc-start", root).hidden = !st.connected || st.active;
@@ -2974,13 +2975,14 @@ async function googleCalendarSheet() {
   openSheet("Google 캘린더 연동", `<div class="form" id="gc-content">
     <div class="card" style="background:var(--surface2);box-shadow:none">
       <b>Daily → Google 캘린더</b>
-      <p class="small">나만 보는 일정·내가 공유한 일정 → 내 기본 캘린더<br>함께하는 일정·확정된 계획 → 우니❤️슷하</p>
-      <div class="small">상대방의 개인 일정, 학교업무, 목표 및 기록은 연동하지 않아요.</div>
+      <p class="small">나만 보는 일정·내가 공유한 일정 → 내 기본 캘린더<br>함께하는 일정·확정된 계획 → 우니❤️슷하<br>상대가 나에게 공유한 일정 → 이슷하</p>
+      <div class="small">상대방이 나만 보기로 등록한 비공개 일정, 학교업무, 목표 및 기록은 연동하지 않아요.</div>
     </div>
     <div class="field"><span class="lbl">현재 Daily 계정: ${esc(prof(S.me).name)}</span>
       <span class="small">반드시 본인의 Google 계정을 선택해 주세요.</span></div>
     <div class="field"><span class="lbl">기본 캘린더</span><div id="gc-primary" class="small">연결 후 확인</div></div>
     <div class="field"><span class="lbl">공동 캘린더</span><div id="gc-shared" class="small">연결 후 확인</div></div>
+    <div class="field"><span class="lbl">상대가 공유한 일정</span><div id="gc-partner" class="small">연결 후 확인</div></div>
     <div class="note"><span id="gc-status" role="status" aria-live="polite">연결 기능 준비 중…</span></div>
     <button type="button" class="btn primary block" id="gc-connect" disabled>Google 계정 연결</button>
     <button type="button" class="btn primary block" id="gc-start" hidden>위 캘린더로 동기화 시작</button>
@@ -2997,7 +2999,7 @@ async function googleCalendarSheet() {
   });
   try {
     if (!calendarSync) {
-      const m = await import("./calendar-sync.js");
+      const m = await import("./calendar-sync.js?v=2");
       if (S.mode !== "live") return;
       calendarSync = m.createCalendarSync({
         getContext: () => ({mode:S.mode,code:S.code,me:S.me,uid:S.uid,store}),
