@@ -779,7 +779,7 @@ const whoChip = s => s === "both"
   : `<span class="who ${s}"><span aria-hidden="true">${esc(prof(s).avatar)}</span>${esc(prof(s).name)}${s === S.me ? "(나)" : ""}</span>`;
 
 /* ========== 4. 저장소 (체험: 메모리 / 실제: Firebase RTDB) ========== */
-let store = null, unsubs = [], fb = null;
+let store = null, unsubs = [], fb = null, calendarSync = null;
 
 function makeDemoStore() {
   const tree = {};
@@ -829,8 +829,8 @@ function subscribeAll() {
   unsubs.forEach(u => u()); unsubs = [];
   const L = (p, fn) => unsubs.push(store.listen(p, v => { fn(v || {}); schedule(); }));
   L("slots", v => (S.slots = v));
-  L("events", v => (S.events = v));
-  L("plans", v => (S.plans = v));
+  L("events", v => { S.events = v; calendarSync?.queue(); });
+  L("plans", v => { S.plans = v; calendarSync?.queue(); });
   L("goals", v => (S.goals = v));
   L("logs", v => (S.logs = v));
   L("info", v => (S.info = v));
@@ -855,7 +855,7 @@ function subscribeAll() {
   L("capsuleMeta", v => (S.capsules = v));
   L("pledges", v => (S.pledges = v));
   L("pledgeChecks", v => (S.pledgeChecks = v));
-  L(`private/${S.me}`, v => (S.priv = { events: v.events || {}, goals: v.goals || {}, logs: v.logs || {}, diary: v.diary || {}, pledges: v.pledges || {}, pledgeChecks: v.pledgeChecks || {} }));
+  L(`private/${S.me}`, v => { S.priv = { events: v.events || {}, goals: v.goals || {}, logs: v.logs || {}, diary: v.diary || {}, pledges: v.pledges || {}, pledgeChecks: v.pledgeChecks || {} }; calendarSync?.queue(); });
 }
 
 /* 변경 기록 — 공유되는 것을 바꿀 때 남겨서 상대의 '새 소식'에 보여줌 */
@@ -2913,6 +2913,7 @@ function settingsSheet() {
         <div class="field"><input class="input" id="st-link" readonly value="${esc(link)}" aria-label="초대 링크"></div>
         <button class="btn block" id="st-copy" style="margin-top:8px">${ic("copy")}초대 링크 복사</button>
       </div>` : ""}
+    ${S.mode === "live" ? '<button class="btn block" id="st-gcal">📅 Google 캘린더 연동</button>' : ""}
     ${S.mode === "live" && VAPID_KEY ? notifySection() : ""}
     <button class="btn block" id="st-anniv">${ic("heart")}처음 만난 날·기념일 설정</button>
     <div class="field"><span class="lbl">샘플 데이터</span><div class="actions">
@@ -2934,6 +2935,7 @@ function settingsSheet() {
       catch { const i = $("#st-link", root); i.focus(); i.select(); toast("링크를 길게 눌러 복사해 주세요."); }
     });
     bindNotify(root);
+    $("#st-gcal", root)?.addEventListener("click", () => { closeSheet(); googleCalendarSheet(); });
     $("#st-anniv", root).addEventListener("click", () => { closeSheet(); annivSheet(); });
     $("#st-seed", root).addEventListener("click", async () => { if (await save(() => store.update("", sampleData(S.me, S.mode === "demo")), "샘플을 넣었어요.")) closeSheet(); });
     $("#st-unseed", root).addEventListener("click", async () => { await removeSamples(); closeSheet(); });
@@ -2943,12 +2945,71 @@ function settingsSheet() {
       if (await save(() => store.update("", { [`slots/${p}`]: null, [`pins/${p}`]: null, [`devices/${p}`]: null, [`private/${p}`]: null }), "상대 자리를 다시 열었어요.")) closeSheet();
     });
     $("#st-out", root).addEventListener("click", async () => {
+      calendarSync?.clear(); calendarSync = null;
       if (S.mode === "live") { try { if (lsGet("uh.pushTid")) await disablePush(); await store.remove(`devices/${S.me}/${S.uid}`); await fb.authM.signOut(fb.auth); } catch {} lsSet("uh.code", null); }
       unsubs.forEach(u => u()); unsubs = [];
       Object.assign(S, { mode: null, slots: {}, events: {}, plans: {}, goals: {}, logs: {}, activity: {}, info: {}, anniv: {}, notes: {}, reactions: {}, diary: {}, thanks: {}, qt: {}, books: {}, bookLogs: {}, likes: {}, capsules: {}, pledges: {}, pledgeChecks: {}, priv: { events: {}, goals: {}, logs: {}, diary: {} }, tab: "today", login: { step: "code", code: "", slots: {}, slot: null, err: "" } });
       closeSheet(); render();
     });
   });
+}
+
+
+/* ========== Google Calendar — 별도 OAuth, 현재 기기/앱 세션에서만 ========== */
+function updateGoogleCalendarSheet(st) {
+  const root = $("#gc-content"); if (!root) return;
+  $("#gc-status", root).textContent = st.status;
+  $("#gc-primary", root).textContent = st.primary || "연결 후 확인";
+  $("#gc-shared", root).textContent = st.shared || "연결 후 확인";
+  $("#gc-connect", root).hidden = st.connected;
+  $("#gc-connect", root).disabled = !st.ready || st.busy;
+  $("#gc-start", root).hidden = !st.connected || st.active;
+  $("#gc-start", root).disabled = st.busy;
+  $("#gc-now", root).hidden = !st.active;
+  $("#gc-now", root).disabled = st.busy;
+  $("#gc-disconnect", root).hidden = !st.connected && !st.busy;
+}
+async function googleCalendarSheet() {
+  if (S.mode !== "live") return;
+  openSheet("Google 캘린더 연동", `<div class="form" id="gc-content">
+    <div class="card" style="background:var(--surface2);box-shadow:none">
+      <b>Daily → Google 캘린더</b>
+      <p class="small">나만 보는 일정·내가 공유한 일정 → 내 기본 캘린더<br>함께하는 일정·확정된 계획 → 우니❤️슷하</p>
+      <div class="small">상대방의 개인 일정, 학교업무, 목표 및 기록은 연동하지 않아요.</div>
+    </div>
+    <div class="field"><span class="lbl">현재 Daily 계정: ${esc(prof(S.me).name)}</span>
+      <span class="small">반드시 본인의 Google 계정을 선택해 주세요.</span></div>
+    <div class="field"><span class="lbl">기본 캘린더</span><div id="gc-primary" class="small">연결 후 확인</div></div>
+    <div class="field"><span class="lbl">공동 캘린더</span><div id="gc-shared" class="small">연결 후 확인</div></div>
+    <div class="note"><span id="gc-status" role="status" aria-live="polite">연결 기능 준비 중…</span></div>
+    <button type="button" class="btn primary block" id="gc-connect" disabled>Google 계정 연결</button>
+    <button type="button" class="btn primary block" id="gc-start" hidden>위 캘린더로 동기화 시작</button>
+    <button type="button" class="btn primary block" id="gc-now" hidden>지금 동기화</button>
+    <button type="button" class="btn ghost block" id="gc-disconnect" hidden>연결 해제</button>
+    <p class="small">연동을 시작하면 Daily에서 등록한 일정을 Google에 반영해요. Daily에서 수정·삭제한 연동 일정도 반영되며, 기존 Google 일정은 건드리지 않아요. 반복 일정은 최근 30일~앞으로 365일 범위에서 반영해요. 연결은 현재 앱을 사용하는 동안만 유지되며 만료되면 다시 연결해야 해요. Google에서만 변경한 내용은 Daily로 돌아오지 않아요.</p>
+    <button type="button" class="btn block" id="gc-back">설정으로 돌아가기</button>
+  </div>`, root => {
+    $("#gc-connect", root).onclick = () => calendarSync?.connect();
+    $("#gc-start", root).onclick = () => calendarSync?.start();
+    $("#gc-now", root).onclick = () => calendarSync?.sync();
+    $("#gc-disconnect", root).onclick = () => calendarSync?.disconnect();
+    $("#gc-back", root).onclick = () => { closeSheet(); settingsSheet(); };
+  });
+  try {
+    if (!calendarSync) {
+      const m = await import("./calendar-sync.js");
+      if (S.mode !== "live") return;
+      calendarSync = m.createCalendarSync({
+        getContext: () => ({mode:S.mode,code:S.code,me:S.me,uid:S.uid,store}),
+        onChange: updateGoogleCalendarSheet,
+        notify: toast
+      });
+    }
+    updateGoogleCalendarSheet(calendarSync.state());
+    await calendarSync.load();
+  } catch (err) {
+    const el=$("#gc-status"); if(el) el.textContent = "연동 기능을 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 열어 주세요.";
+  }
 }
 
 /* ========== 휴대폰 알림 (Firebase Cloud Messaging) ========== */
