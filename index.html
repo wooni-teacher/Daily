@@ -855,7 +855,7 @@ function subscribeAll() {
   L("capsuleMeta", v => (S.capsules = v));
   L("pledges", v => (S.pledges = v));
   L("pledgeChecks", v => (S.pledgeChecks = v));
-  L(`private/${S.me}`, v => { S.priv = { events: v.events || {}, goals: v.goals || {}, logs: v.logs || {}, diary: v.diary || {}, pledges: v.pledges || {}, pledgeChecks: v.pledgeChecks || {} }; calendarSync?.queue(); });
+  L(`private/${S.me}`, v => { S.priv = { events: v.events || {}, goals: v.goals || {}, logs: v.logs || {}, diary: v.diary || {}, pledges: v.pledges || {}, pledgeChecks: v.pledgeChecks || {}, gcal: v.gcal || null, gcalStatus: v.gcalStatus || null, gcalRobot: v.gcalRobot || "" }; calendarSync?.queue(); updateAutoSync(); });
 }
 
 /* 변경 기록 — 공유되는 것을 바꿀 때 남겨서 상대의 '새 소식'에 보여줌 */
@@ -2961,7 +2961,7 @@ function updateGoogleCalendarSheet(st) {
   $("#gc-status", root).textContent = st.status;
   $("#gc-primary", root).textContent = st.primary || "연결 후 확인";
   $("#gc-shared", root).textContent = st.shared || "연결 후 확인";
-  $("#gc-partner", root).textContent = st.partner || (st.connected ? "이슷하 캘린더가 없거나 이름이 중복되어 미연결" : "연결 후 확인");
+  $("#gc-partner", root).textContent = st.partner || (st.connected ? `‘${partnerCalName()}’ 캘린더가 없거나 이름이 중복되어 미연결` : "연결 후 확인");
   $("#gc-connect", root).hidden = st.connected;
   $("#gc-connect", root).disabled = !st.ready || st.busy;
   $("#gc-start", root).hidden = !st.connected || st.active;
@@ -2969,14 +2969,46 @@ function updateGoogleCalendarSheet(st) {
   $("#gc-now", root).hidden = !st.active;
   $("#gc-now", root).disabled = st.busy;
   $("#gc-disconnect", root).hidden = !st.connected && !st.busy;
+  updateAutoSync();
+}
+const partnerCalName = () => (S.me === "b" ? "이슷하" : S.slots[P()]?.name || "이슷하");
+const GCAL_STATE = { ok: "✅ 반영됨", partial: "⏳ 나눠서 반영하는 중", no_access: "⚠️ 공유가 필요해요", api_off: "⚠️ Calendar API가 꺼져 있어요", taken: "⚠️ 다른 커플 코드가 쓰는 캘린더예요", error: "⚠️ 잠시 후 다시 시도해요" };
+// 완전 자동: 켜 두면 GitHub Actions가 앱이 꺼져 있어도 반영
+function updateAutoSync() {
+  const root = $("#gc-auto"); if (!root) return;
+  const g = S.priv.gcal, st = S.priv.gcalStatus, robot = S.priv.gcalRobot, on = !!g?.on, linked = !!calendarSync?.targets?.();
+  const names = [["primary", "내 기본 캘린더"], ["shared", "우니❤️슷하"], ["partner", partnerCalName()]].filter(([k]) => g?.[k]);
+  $("#gc-auto-msg", root).innerHTML = on
+    ? `<b>🔄 완전 자동 동기화 켜짐</b><p class="small" style="margin:4px 0 0">앱을 꺼 둬도 보통 5~15분 안에 반영돼요. Google 계정을 다시 연결할 필요가 없어요.</p>
+      ${st?.at >= g.at ? names.map(([k, n]) => `<div class="small">${esc(n)}: ${GCAL_STATE[st[k]] || "확인 중"}</div>`).join("") + `<div class="small">마지막 확인: ${ago(st.at)}</div>` : `<div class="small">⏳ 첫 자동 동기화를 기다리고 있어요.</div>`}`
+    : `<b>🔄 완전 자동 동기화</b><p class="small" style="margin:4px 0 0">${!robot ? "준비하고 있어요. 5~15분 뒤에 다시 열어 주세요." : linked ? "한 번만 켜 두면 앱을 꺼 둬도 알아서 반영돼요. 동기화 로봇이 위 캘린더의 일정을 읽고 고칠 수 있게 공유돼요." : "먼저 아래에서 Google 계정을 연결하면 켤 수 있어요."}</p>`;
+  $("#gc-auto-on", root).hidden = on || !robot || !linked;
+  $("#gc-auto-off", root).hidden = !on;
+  const need = on && st?.at >= g.at && Object.values(st).includes("no_access");
+  const man = $("#gc-manual", root); man.hidden = !robot || !(need || (!on && linked)); if (need) man.open = true;
+  $("#gc-robot", root).value = robot || "";
+  $("#gc-manual-on", root).hidden = on;
+}
+async function enableAutoSync() {
+  const t = calendarSync?.targets(); if (!t) return toast("Google 계정을 다시 연결해 주세요.");
+  if (await save(() => store.update(`private/${S.me}`, { gcal: { on: true, ...t, at: Date.now() }, gcalStatus: null }), "완전 자동 동기화를 켰어요.")) calendarSync.start();
 }
 async function googleCalendarSheet() {
   if (S.mode !== "live") return;
   openSheet("Google 캘린더 연동", `<div class="form" id="gc-content">
     <div class="card" style="background:var(--surface2);box-shadow:none">
       <b>Daily → Google 캘린더</b>
-      <p class="small">나만 보는 일정·내가 공유한 일정 → 내 기본 캘린더<br>함께하는 일정·확정된 계획 → 우니❤️슷하<br>상대가 나에게 공유한 일정 → 이슷하</p>
+      <p class="small">나만 보는 일정·내가 공유한 일정 → 내 기본 캘린더<br>함께하는 일정·확정된 계획 → 우니❤️슷하<br>상대가 나에게 공유한 일정 → ${esc(partnerCalName())}</p>
       <div class="small">상대방이 나만 보기로 등록한 비공개 일정, 학교업무, 목표 및 기록은 연동하지 않아요.</div>
+    </div>
+    <div class="card" id="gc-auto" style="background:var(--both-soft);box-shadow:none;display:grid;gap:10px">
+      <div id="gc-auto-msg"></div>
+      <button type="button" class="btn both block" id="gc-auto-on" hidden>완전 자동으로 켜기</button>
+      <details id="gc-manual" hidden><summary class="small" style="cursor:pointer;min-height:32px">직접 공유하기</summary>
+        <p class="small">컴퓨터에서 Google 캘린더 → 캘린더 이름 옆 ⋮ → 설정 및 공유 → 사용자 추가에 아래 주소를 넣고 권한을 <b>일정 변경</b>으로 골라 주세요. 공동 캘린더는 만든 사람이 공유해야 해요.</p>
+        <input class="input" id="gc-robot" readonly aria-label="동기화 로봇 주소">
+        <div class="actions" style="margin-top:8px"><button type="button" class="btn sm" id="gc-copy">주소 복사</button><button type="button" class="btn sm" id="gc-manual-on">직접 공유했어요, 켜기</button></div></details>
+      <button type="button" class="btn ghost sm" id="gc-auto-off" hidden>완전 자동 끄기</button>
     </div>
     <div class="field"><span class="lbl">현재 Daily 계정: ${esc(prof(S.me).name)}</span>
       <span class="small">반드시 본인의 Google 계정을 선택해 주세요.</span></div>
@@ -2988,21 +3020,31 @@ async function googleCalendarSheet() {
     <button type="button" class="btn primary block" id="gc-start" hidden>위 캘린더로 동기화 시작</button>
     <button type="button" class="btn primary block" id="gc-now" hidden>지금 동기화</button>
     <button type="button" class="btn ghost block" id="gc-disconnect" hidden>연결 해제</button>
-    <p class="small">연동을 시작하면 Daily에서 등록한 일정을 Google에 반영해요. Daily에서 수정·삭제한 연동 일정도 반영되며, 기존 Google 일정은 건드리지 않아요. 반복 일정은 최근 30일~앞으로 365일 범위에서 반영해요. 연결은 현재 앱을 사용하는 동안만 유지되며 만료되면 다시 연결해야 해요. Google에서만 변경한 내용은 Daily로 돌아오지 않아요.</p>
+    <p class="small">연동을 시작하면 Daily에서 등록한 일정을 Google에 반영해요. Daily에서 수정·삭제한 연동 일정도 반영되며, 기존 Google 일정은 건드리지 않아요. 반복 일정은 최근 30일~앞으로 365일 범위에서 반영해요. 완전 자동을 켜지 않으면 연결은 앱을 사용하는 동안만 유지돼요. Google에서만 변경한 내용은 Daily로 돌아오지 않아요.</p>
     <button type="button" class="btn block" id="gc-back">설정으로 돌아가기</button>
   </div>`, root => {
     $("#gc-connect", root).onclick = () => calendarSync?.connect();
     $("#gc-start", root).onclick = () => calendarSync?.start();
     $("#gc-now", root).onclick = () => calendarSync?.sync();
     $("#gc-disconnect", root).onclick = () => calendarSync?.disconnect();
+    $("#gc-auto-on", root).onclick = async e => {
+      const b = e.currentTarget; b.disabled = true;
+      try { await calendarSync.shareWith(S.priv.gcalRobot); await enableAutoSync(); }
+      catch (err) { toast(err.message); $("#gc-manual", root).open = true; }
+      b.disabled = false;
+    };
+    $("#gc-manual-on", root).onclick = enableAutoSync;
+    $("#gc-copy", root).onclick = async () => { try { await navigator.clipboard.writeText($("#gc-robot", root).value); toast("주소를 복사했어요."); } catch { $("#gc-robot", root).select(); toast("주소를 길게 눌러 복사해 주세요."); } };
+    $("#gc-auto-off", root).onclick = () => save(() => store.update(`private/${S.me}`, { gcal: null, gcalStatus: null }), "완전 자동을 껐어요. 이미 등록된 일정은 그대로 남아요.");
+    updateAutoSync();
     $("#gc-back", root).onclick = () => { closeSheet(); settingsSheet(); };
   });
   try {
     if (!calendarSync) {
-      const m = await import("./calendar-sync.js?v=2");
+      const m = await import("./calendar-sync.js?v=3");
       if (S.mode !== "live") return;
       calendarSync = m.createCalendarSync({
-        getContext: () => ({mode:S.mode,code:S.code,me:S.me,uid:S.uid,store}),
+        getContext: () => ({mode:S.mode,code:S.code,me:S.me,uid:S.uid,store,partnerName:S.slots[P()]?.name||""}),
         onChange: updateGoogleCalendarSheet,
         notify: toast
       });

@@ -1,74 +1,9 @@
+import {API,keyName,markers,buildSyncItems,createReconciler} from "./calendar-core.mjs?v=3";
 // Daily -> Google Calendar. OAuth tokens live only in memory; never in Firebase or storage.
 const CLIENT_ID = "527862457033-n8m39eir1flbc0glejohaqpdh7ns9bpo.apps.googleusercontent.com";
 const SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly";
-const TZ = "Asia/Seoul";
-const API = "https://www.googleapis.com/calendar/v3";
-const DAY = 86400000;
-const dayDate = d => new Date(d + "T00:00:00Z");
-const dateString = d => d.toISOString().slice(0, 10);
-const shift = (d, n) => dateString(new Date(dayDate(d).getTime() + n * DAY));
-const dateOk = d => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(dayDate(d).getTime()) && dateString(dayDate(d)) === d;
-const today = () => new Intl.DateTimeFormat("sv-SE", {timeZone: TZ, year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-const clockOk = t => typeof t === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t);
-const entries = o => Object.entries(o || {});
-const keyName = s => String(s || "").normalize("NFC").replace(/[\s\uFE0E\uFE0F]/g, "");
+const ACL_SCOPE = "https://www.googleapis.com/auth/calendar.acls";
 const matchesShared = c => ["우니❤슷하", "예슬동운의일정"].includes(keyName(c.summaryOverride || c.summary)) || ["우니❤슷하", "예슬동운의일정"].includes(keyName(c.summary));
-const weekday = d => dayDate(d).getUTCDay();
-const weekStart = d => shift(d, -((weekday(d) + 6) % 7));
-function occurs(e, d) {
-  if (d < e.date || (e.repeat?.until && d > e.repeat.until) || e.skip?.[d]) return false;
-  const w = weekday(d), f = e.repeat?.freq;
-  if (f === "daily") return true;
-  if (f === "weekdays") return w >= 1 && w <= 5;
-  if (f === "weekends") return w === 0 || w === 6;
-  if (f === "weekly") {
-    const days = e.repeat.days?.length ? e.repeat.days : [weekday(e.date)];
-    const weeks = (dayDate(weekStart(d)) - dayDate(weekStart(e.date))) / (7 * DAY);
-    return days.includes(w) && weeks % Math.max(1, +e.repeat.every || 1) === 0;
-  }
-  if (f === "monthly") {
-    const x = dayDate(d);
-    const last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate();
-    return x.getUTCDate() === Math.min(dayDate(e.date).getUTCDate(), last);
-  }
-  return d === e.date;
-}
-function payload(e, date, shared) {
-  const p = {summary: String(e.title || "").slice(0, 512), location: String(e.place || ""), description: String(e.memo || ""),
-    reminders: { useDefault: true }, visibility: shared ? "default" : "private"};
-  if (clockOk(e.time)) {
-    p.start = {dateTime: date + "T" + e.time + ":00+09:00", timeZone: TZ};
-    if (clockOk(e.endTime) && e.endTime > e.time) p.end = {dateTime:date + "T" + e.endTime + ":00+09:00",timeZone:TZ};
-    else p.end = {dateTime:new Date(new Date(p.start.dateTime).getTime()+3600000).toISOString(),timeZone:TZ};
-  } else {
-    p.start = {date}; p.end = {date:shift(date,1)};
-  }
-  return p;
-}
-// Only the current slot's own private/shared events go to that Google account.
-// The other slot's explicitly shared events may also be copied to a separate owned calendar.
-// The other slot's private path is never read.
-export function buildSyncItems({privateEvents,events,plans,me}, start = today()) {
-  const base = [], end = shift(start, 365), past = shift(start, -30);
-  for (const [id,e] of entries(privateEvents)) if (e) base.push({id,e,target:"primary",kind:"event"});
-  for (const [id,e] of entries(events)) if (e) {
-    if (e.type === "together") base.push({id,e,target:"shared",kind:"event"});
-    else if (e.type === "shared" && e.owner === me) base.push({id,e,target:"primary",kind:"event"});
-    else if (e.type === "shared" && e.owner === (me === "a" ? "b" : "a")) base.push({id,e,target:"partner",kind:"event"});
-  }
-  for (const [id,e] of entries(plans)) if (e?.status === "confirmed") base.push({id,e,target:"shared",kind:"plan"});
-  const out = [];
-  for (const {id,e,target,kind} of base) {
-    if (e.sample || !dateOk(e.date) || !String(e.title || "").trim()) continue;
-    const repeating = kind === "event" && ["daily","weekdays","weekends","weekly","monthly"].includes(e.repeat?.freq);
-    const add = d => out.push({ target, key: kind + ":" + id + (repeating ? ":" + d : ""), repeating, date:d, data:payload(e,d,target==="shared") });
-    if (repeating) {
-      for (let d = e.date > past ? e.date : past; d <= end; d = shift(d,1)) if (occurs(e,d)) add(d);
-    } else add(e.date);
-  }
-  return {items:out,past,end};
-}
-const hash = async s => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))), b=>b.toString(16).padStart(2,"0")).join("");
 function loadGoogle() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
   return new Promise((resolve,reject)=>{
@@ -97,11 +32,7 @@ export function createCalendarSync({getContext,onChange,notify}) {
     if(!res.ok) { const err=new Error(res.status===403?"Google Calendar API 사용 설정과 접근 권한을 확인해 주세요.":"Google 캘린더 요청 실패 ("+res.status+")"); err.http=res.status;throw err; }
     return res.status===204?null:res.json();
   }
-  async function pages(path,query) {
-    let out=[],pageToken;
-    do {const r=await call(path,{...query,pageToken});out.push(...(r.items||[]));pageToken=r.nextPageToken;} while(pageToken);
-    return out;
-  }
+  const {pages,reconcile}=createReconciler({call});
   function connect() {
     if(!ready||busy) return;
     clear("Google 계정 선택 중…");
@@ -123,7 +54,9 @@ export function createCalendarSync({getContext,onChange,notify}) {
             if(!primary||choices.length!==1)throw new Error("기본 캘린더 또는 우니❤️슷하 공동 캘린더를 하나로 확인하지 못했어요. 공유 초대 및 캘린더 이름을 확인해 주세요.");
             shared=choices[0];
             // Only the signed-in account's own, separately created 이슷하 calendar is eligible.
-            const partnerChoices=list.filter(c=>!c.primary&&c.id!==shared.id&&c.accessRole==="owner"&&keyName(c.summary)==="이슷하");
+            // Otherwise a calendar named after the partner in Daily is used.
+            const named=n=>n?list.filter(c=>!c.primary&&c.id!==shared.id&&c.accessRole==="owner"&&keyName(c.summary)===n):[];
+            let partnerChoices=named("이슷하"); if(!partnerChoices.length)partnerChoices=named(keyName(getContext().partnerName));
             partner=partnerChoices.length===1?partnerChoices[0]:null;
             busy=false;status="연결할 Google 계정과 공동 캘린더를 확인한 뒤 동기화를 시작해 주세요.";emit();
           } catch(e) {if(attempt===oauthAttempt)clear(e.message);}
@@ -136,49 +69,6 @@ export function createCalendarSync({getContext,onChange,notify}) {
     const old=token;clear("연결을 해제했어요. 이미 등록된 일정은 그대로 남아요.");
     if(old)try{google.accounts.oauth2.revoke(old,()=>{});}catch{}
   }
-  const equalEvent=(existing,body)=>{
-    const timeKey=v=>v?.date|| (v?.dateTime? new Date(v.dateTime).getTime():null);
-    return existing.summary===body.summary && (existing.location||"")===body.location && (existing.description||"")===body.description &&
-      timeKey(existing.start)===timeKey(body.start)&&timeKey(existing.end)===timeKey(body.end) &&
-      (existing.visibility||"default")===body.visibility&&existing.reminders?.useDefault===true;
-  };
-  async function reconcile(cal,marker,desired,window,check,preserveOld=true) {
-    const path="/calendars/"+encodeURIComponent(cal.id)+"/events";
-    const existing=await pages(path,{privateExtendedProperty:"dailySync="+marker,maxResults:2500,showDeleted:false});
-    check();
-    const groups=new Map();
-    for(const x of existing){const k=x.extendedProperties?.private?.dailyKey;if(k&&x.extendedProperties?.private?.dailySync===marker){if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);}}
-    let changes=0;
-    const keep=new Set();
-    for(const it of desired){
-      check();const k=await hash(marker+":"+it.key);keep.add(k);
-      const body={...it.data,extendedProperties:{private:{dailySync:marker,dailyKey:k,dailyRepeat:it.repeating?"1":"0",dailyDate:it.date}}};
-      const matches=groups.get(k)||[];
-      if(matches.length){
-        if(!equalEvent(matches[0],body)){await call(path+"/"+encodeURIComponent(matches[0].id),{},"PATCH",body);changes++;}
-        for(const dup of matches.slice(1)){check();await call(path+"/"+encodeURIComponent(dup.id),{},"DELETE");changes++;}
-      }else{
-        try{await call(path,{},"POST",{...body,id:"d"+k});changes++;}
-        catch(e){
-          if(e.http!==409)throw e;
-          // The other partner may have inserted the same shared event while we were syncing.
-          const same=await pages(path,{privateExtendedProperty:"dailyKey="+k,maxResults:100,showDeleted:false});
-          const own=same.find(x=>x.extendedProperties?.private?.dailySync===marker);
-          if(own){if(!equalEvent(own,body)){await call(path+"/"+encodeURIComponent(own.id),{},"PATCH",body);changes++;}}
-          else {await call(path,{},"POST",body);changes++;} // a deleted deterministic ID can remain reserved
-        }
-      }
-    }
-    // Never touch events not created by this Daily sync. Keep older historical recurring occurrences.
-    for(const [k,group] of groups) if(!keep.has(k)){
-      for(const x of group){
-        check();const prop=x.extendedProperties.private;
-        if(preserveOld && prop.dailyRepeat==="1" && prop.dailyDate < window.past)continue;
-        await call(path+"/"+encodeURIComponent(x.id),{},"DELETE");changes++;
-      }
-    }
-    return changes;
-  }
   async function sync(){
     if(!valid()||!active)return;
     if(busy){pending=true;return;}
@@ -189,16 +79,37 @@ export function createCalendarSync({getContext,onChange,notify}) {
       const [privateEvents,events,plans]=await Promise.all([context.store.get("private/"+context.me+"/events"),context.store.get("events"),context.store.get("plans")]);
       check();
       const win=buildSyncItems({privateEvents,events,plans,me:context.me});
-      const pmark=await hash("Daily-v1:"+context.code+":primary:"+context.me),smark=await hash("Daily-v1:"+context.code+":shared");
+      const mk=await markers(context.code,context.me);
       // Shared first: removal or visibility reduction cannot be delayed by a primary-calendar error.
-      let n=await reconcile(shared,smark,win.items.filter(x=>x.target==="shared"),win,check)+await reconcile(primary,pmark,win.items.filter(x=>x.target==="primary"),win,check);
-      if(partner){const mark=await hash("Daily-v1:"+context.code+":partner:"+context.me);n+=await reconcile(partner,mark,win.items.filter(x=>x.target==="partner"),win,check,false);}
-      check();status=(n?"동기화 완료 · "+n+"건 반영":"동기화 완료 · 변경 사항 없음")+(partner?"":" · 이슷하 캘린더 미연결");
+      let n=await reconcile(shared,mk.shared,win.items.filter(x=>x.target==="shared"),win,check)+await reconcile(primary,mk.primary,win.items.filter(x=>x.target==="primary"),win,check);
+      if(partner){n+=await reconcile(partner,mk.partner,win.items.filter(x=>x.target==="partner"),win,check,false);}
+      check();status=(n?"동기화 완료 · "+n+"건 반영":"동기화 완료 · 변경 사항 없음")+(partner?"":" · 상대 공유 일정용 캘린더 미연결");
       notify?.(status);
     }catch(e){if(attempt===oauthAttempt)status=e.message||"동기화에 실패했어요. 다시 시도해 주세요.";}
     finally{if(attempt===oauthAttempt){busy=false;emit();if(pending)queue();}}
   }
   function queue(){if(!valid()||!active)return;clearTimeout(timer);timer=setTimeout(sync,1200);}
   function start(){if(valid()&&primary&&shared&&!busy){active=true;sync();}}
-  return {load,connect,disconnect,clear,state,start,sync,queue};
+  const targets=()=>valid()&&primary&&shared?{primary:primary.id,shared:shared.id,partner:partner?.id||null}:null;
+  // Lets the scheduled job write to these calendars. A separate, short-lived permission, asked only when automatic sync is turned on.
+  function shareWith(robot) {
+    const t=targets(); if(!t)return Promise.reject(new Error("Google 계정을 다시 연결해 주세요."));
+    return new Promise((resolve,reject)=>{
+      google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:ACL_SCOPE,include_granted_scopes:false,login_hint:t.primary,
+        error_callback:()=>reject(new Error("권한 창이 닫혔어요. 다시 누르거나 아래 '직접 공유하기'를 이용해 주세요.")),
+        callback:async r=>{
+          if(r.error||!r.access_token||!google.accounts.oauth2.hasGrantedAllScopes(r,ACL_SCOPE))return reject(new Error("캘린더 공유 권한을 허용해 주세요. 어려우면 아래 '직접 공유하기'를 이용해 주세요."));
+          const out={};
+          try {
+            for(const [k,id] of Object.entries(t)) if(id){
+              const res=await fetch(API+"/calendars/"+encodeURIComponent(id)+"/acl?sendNotifications=false",{method:"POST",headers:{Authorization:"Bearer "+r.access_token,"Content-Type":"application/json"},body:JSON.stringify({role:"writer",scope:{type:"user",value:robot}})});
+              out[k]=res.ok;
+            }
+          } catch {return reject(new Error("인터넷 연결을 확인한 뒤 다시 시도해 주세요."));}
+          if(!out.primary)return reject(new Error("내 캘린더를 공유하지 못했어요. 연결한 것과 같은 Google 계정을 골라 주세요."));
+          resolve(out);
+        }}).requestAccessToken({prompt:""});
+    });
+  }
+  return {targets,shareWith,load,connect,disconnect,clear,state,start,sync,queue};
 }
