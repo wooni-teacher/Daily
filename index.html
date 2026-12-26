@@ -2979,9 +2979,9 @@ function updateAutoSync() {
   const g = S.priv.gcal, st = S.priv.gcalStatus, robot = S.priv.gcalRobot, on = !!g?.on, linked = !!calendarSync?.targets?.();
   const names = [["primary", "내 기본 캘린더"], ["shared", "우니❤️슷하"], ["partner", partnerCalName()]].filter(([k]) => g?.[k]);
   $("#gc-auto-msg", root).innerHTML = on
-    ? `<b>🔄 완전 자동 동기화 켜짐</b><p class="small" style="margin:4px 0 0">앱을 꺼 둬도 보통 5~15분 안에 반영돼요. Google 계정을 다시 연결할 필요가 없어요.</p>
+    ? `<b>🔄 완전 자동 동기화 켜짐</b><p class="small" style="margin:4px 0 0">앱을 꺼 둬도 알아서 반영돼요. Google 계정을 다시 연결할 필요가 없어요.</p>
       ${st?.at >= g.at ? names.map(([k, n]) => `<div class="small">${esc(n)}: ${GCAL_STATE[st[k]] || "확인 중"}</div>`).join("") + `<div class="small">마지막 확인: ${ago(st.at)}</div>` : `<div class="small">⏳ 첫 자동 동기화를 기다리고 있어요.</div>`}`
-    : `<b>🔄 완전 자동 동기화</b><p class="small" style="margin:4px 0 0">${!robot ? "준비하고 있어요. 5~15분 뒤에 다시 열어 주세요." : linked ? "한 번만 켜 두면 앱을 꺼 둬도 알아서 반영돼요. 동기화 로봇이 위 캘린더의 일정을 읽고 고칠 수 있게 공유돼요." : "먼저 아래에서 Google 계정을 연결하면 켤 수 있어요."}</p>`;
+    : `<b>🔄 완전 자동 동기화</b><p class="small" style="margin:4px 0 0">${!robot ? "준비하고 있어요. 잠시 뒤에 다시 열어 주세요." : linked ? "한 번만 켜 두면 앱을 꺼 둬도 알아서 반영돼요. 동기화 로봇이 위 캘린더의 일정을 읽고 고칠 수 있게 공유돼요." : "먼저 아래에서 Google 계정을 연결하면 켤 수 있어요."}</p>`;
   $("#gc-auto-on", root).hidden = on || !robot || !linked;
   $("#gc-auto-off", root).hidden = !on;
   const need = on && st?.at >= g.at && Object.values(st).includes("no_access");
