@@ -1142,7 +1142,7 @@ function render() {
   if (!S.mode) { app.innerHTML = renderStart(); afterStart(); $("#fab-slot")?.remove(); return; }
   const y = window.scrollY;
   const screens = { today: renderToday, schedule: renderSchedule, goals: renderGoals, share: renderShare };
-  const fabLabel = { today: "일정 추가", schedule: "일정 추가", goals: "목표 추가", share: { diary: myDiary(todayStr()) ? "오늘 일기 고치기" : "일기 쓰기", qt: "큐티 쓰기", book: "독서 기록", likes: "취향 기록" }[S.shareSeg || "diary"] }[S.tab];
+  const fabLabel = { today: "일정 추가", schedule: "일정 추가", goals: "목표 추가", share: { diary: myDiary(todayStr()) ? "오늘 일기 고치기" : "일기 쓰기", qt: "큐티 쓰기", book: "독서 기록", likes: "취향 기록" }[S.shareSeg || "diary"] }[S.tab] + (S.tab === "share" && inDear() ? " (Dear)" : "");
   const pc = pendingCount(), rc = S.mode ? REC_SECS.reduce((n, x) => n + (S.tab === "share" && (S.shareSeg || "diary") === x ? 0 : newCount(x)), 0) : 0;
   app.innerHTML = `
     <header class="top"><div class="top-in">
@@ -2280,6 +2280,19 @@ function checkHistorySheet(g, month) {
   });
 }
 
+/* ========== Dear, 2027과 역할 나누기 ==========
+   글로 남기는 기록(일기·감사·큐티·독서·취향·타임캡슐·다짐)은 Dear, 2027에서 쓰고, 여기서는 지난 기록을 봅니다.
+   예전처럼 이 앱에서 쓰려면 WRITE_IN_DEAR를 false로 바꾸세요. 기록은 지우지 않습니다. */
+const WRITE_IN_DEAR = true;
+const DEAR_URL = "https://dear-2027-20026.web.app/";
+const inDear = () => WRITE_IN_DEAR && S.mode === "live";
+function toDear(page) {
+  if (!inDear()) return false;
+  const w = window.open(DEAR_URL + "#" + page, "_blank"); if (w) w.opener = null; else location.href = DEAR_URL + "#" + page;
+  return true;
+}
+const dearNote = (page, text) => inDear() ? `<button class="card diary-cta" data-act="dear" data-v="${page}">${ic("book")}<span><b>새 글은 Dear, 2027에 써요</b><span class="small">${text}</span></span>${ic("right")}</button>` : "";
+
 /* ========== 일기 · 감사 ========== */
 const MOODS = [["🥰", "행복"], ["😊", "좋음"], ["😌", "평온"], ["😐", "그저 그럼"], ["😢", "슬픔"], ["😤", "속상"], ["😴", "피곤"]];
 function diaryList() {
@@ -2290,6 +2303,7 @@ function diaryList() {
 }
 const myDiary = d => diaryList().find(x => x.by === S.me && x.date === d);
 function diarySheet(date) {
+  if (toDear("log")) return;
   const d = date || todayStr(), cur = myDiary(d);
   openSheet(cur ? "일기 고치기" : "일기 쓰기", `
     <form class="form" id="dy-form">
@@ -2338,6 +2352,7 @@ function thanksStreak() {
   return n;
 }
 function thanksSheet(date) {
+  if (toDear("thanks")) return;
   const d = date || todayStr(), cur = thanksOf(d, S.me);
   const goal = milestoneNum(annivBetween(d, d).find(a => milestoneNum(a))) || 0;   // 100일 단위 기념일엔 그 숫자만큼 쓰기 도전
   const ideas = ["출근길에 연락해 줘서", "맛있는 밥 해 줘서", "내 얘기 끝까지 들어줘서", "먼저 웃게 해 줘서", "기다려 줘서"];
@@ -2371,6 +2386,7 @@ function thanksSheet(date) {
   });
 }
 function thanksCard() {
+  if (inDear()) return S.tab === "share" ? "" : `<button class="card diary-cta" data-act="dear" data-v="thanks">${ic("heart")}<span><b>오늘의 감사 편지</b><span class="small">Dear, 2027에서 쓰고 받은 편지를 읽어요</span></span>${ic("right")}</button>`;
   const t = todayStr(), mine = thanksOf(t, S.me), theirs = thanksOf(t, P()), n = thanksStreak();
   return `<section class="card thanks-card" aria-label="오늘의 감사">
     <div class="h3">💌 오늘의 감사 ${n ? `<span class="pill ok">둘 다 ${n}일 연속</span>` : ""}</div>
@@ -2413,6 +2429,7 @@ function nextRef(s) {
 }
 
 function qtSheet(id, preset) {
+  if (toDear("qt")) return;
   const cur = id ? S.qt[id] : null, x = cur || preset || {};
   const bookOpts = Object.entries(BIBLE).map(([g, list]) => `<optgroup label="${g}">${list.map(([b]) => `<option value="${b}" ${x.book === b ? "selected" : ""}>${b}</option>`).join("")}</optgroup>`).join("");
   openSheet(cur ? "큐티 고치기" : "오늘의 큐티", `
@@ -2507,6 +2524,7 @@ function bookCard(b) {
     </span></button>`;
 }
 function bookSheet(id) {
+  if (toDear("books")) return;
   const b = id ? S.books[id] : null;
   openSheet(b ? "책 정보 고치기" : "새 책 추가", `
     <form class="form" id="bk-form">
@@ -2534,6 +2552,7 @@ function bookSheet(id) {
   });
 }
 function readLogSheet(bookId, logId) {
+  if (toDear("books")) return;
   const books = bookList().filter(b => b.status !== "done" || b.id === bookId);
   if (!books.length && !bookId) return bookSheet();
   const cur = logId ? S.bookLogs[bookId]?.[logId] : null;
@@ -2637,8 +2656,9 @@ function markRecordSeen() {
 
 function renderShare() {
   const seg = S.shareSeg || "diary";
-  const head = `<div class="screen-head rec-head"><div><div class="eyebrow">기록</div><h1 class="big-date">${{ diary: "우리의 하루", qt: "말씀 묵상", book: "독서 기록", likes: "서로의 취향" }[seg]}</h1></div>
+  let head = `<div class="screen-head rec-head"><div><div class="eyebrow">기록</div><h1 class="big-date">${{ diary: "우리의 하루", qt: "말씀 묵상", book: "독서 기록", likes: "서로의 취향" }[seg]}</h1></div>
     <div class="seg rec-seg" role="group" aria-label="기록 종류"><button data-act="sseg" data-v="diary" aria-pressed="${seg === "diary"}">✏️ 일기${seg !== "diary" && newCount("diary") ? `<span class="seg-badge">${badgeNum(newCount("diary"))}</span>` : ""}</button><button data-act="sseg" data-v="qt" aria-pressed="${seg === "qt"}">📖 큐티${seg !== "qt" && newCount("qt") ? `<span class="seg-badge">${badgeNum(newCount("qt"))}</span>` : ""}</button><button data-act="sseg" data-v="book" aria-pressed="${seg === "book"}">📚 독서${seg !== "book" && newCount("book") ? `<span class="seg-badge">${badgeNum(newCount("book"))}</span>` : ""}</button><button data-act="sseg" data-v="likes" aria-pressed="${seg === "likes"}">💗 취향${seg !== "likes" && newCount("likes") ? `<span class="seg-badge">${badgeNum(newCount("likes"))}</span>` : ""}</button></div></div>`;
+  if (inDear()) head += dearNote({ diary: "log", qt: "qt", book: "books", likes: "likes" }[seg], "여기서는 지난 기록을 볼 수 있어요. 누르면 해당 페이지가 열려요");
   if (seg === "diary") return renderDiary(head);
   if (seg === "likes") return renderLikes(head);
   if (seg === "qt") {
@@ -2649,7 +2669,7 @@ function renderShare() {
     const month = m => new Set(qtList().filter(x => x.by === m && x.date.slice(0, 7) === t.slice(0, 7)).map(x => x.date)).size;
     return `${head}
       <div class="qt-stats">${["a", "b"].filter(s => S.slots[s]).map(s => `<div class="qt-stat ${s}"><span>${esc(prof(s).avatar)} ${esc(prof(s).name)}</span><b>🔥 ${qtStreak(s)}일 연속</b><small>이번 달 ${month(s)}일 · ${qtList().some(x => x.by === s && x.date === t) ? "오늘 했어요 ✅" : "오늘 아직"}</small></div>`).join("")}</div>
-      ${doneToday ? "" : `<button class="card diary-cta" data-act="qt-new" ${nx ? `data-next="1"` : ""}>${ic("book")}<span><b>${nx ? `${qtRef(nx)} 이어서 큐티하기` : "오늘 큐티 쓰기"}</b><span class="small">${nx ? "지난번에 읽은 다음 부분이에요. 바꿀 수도 있어요" : "어느 말씀을 읽었는지와 묵상을 남겨요"}</span></span>${ic("right")}</button>`}
+      ${doneToday || inDear() ? "" : `<button class="card diary-cta" data-act="qt-new" ${nx ? `data-next="1"` : ""}>${ic("book")}<span><b>${nx ? `${qtRef(nx)} 이어서 큐티하기` : "오늘 큐티 쓰기"}</b><span class="small">${nx ? "지난번에 읽은 다음 부분이에요. 바꿀 수도 있어요" : "어느 말씀을 읽었는지와 묵상을 남겨요"}</span></span>${ic("right")}</button>`}
       <div class="chips" role="group" aria-label="보기">${[["all", "전체"], ["me", `${prof(S.me).avatar} 나`], ["partner", `${prof(P()).avatar} ${prof(P()).name}`]].map(([k, l]) => `<button class="chip" data-act="qfilter" data-v="${k}" aria-pressed="${f === k}">${esc(l)}</button>`).join("")}</div>
       ${Object.keys(days).length ? `<div class="diary-days">${Object.entries(days).slice(0, 40).map(([d, xs]) => `<section class="diary-day"><div class="day-label ${d === t ? "today" : ""}">${fmtShort(d)}</div>
         ${xs.map(x => `<button class="card qt-item" data-act="qt-open" data-id="${x.id}">
@@ -2725,6 +2745,7 @@ function diaryDaySheet(d) {
 const LIKE_CATS = { food: ["🍽️", "음식"], place: ["📍", "장소"], activity: ["🎯", "활동"], gift: ["🎁", "선물"], words: ["💬", "말·행동"], etc: ["✨", "기타"] };
 const likeList = () => entries(S.likes).map(([id, x]) => ({ ...x, id })).sort((a, b) => (b.at || 0) - (a.at || 0));
 function likeSheet(id, preset = {}) {
+  if (toDear("likes")) return;
   const cur = id ? S.likes[id] : null, x = cur || preset;
   const about = x.about || S.me, kind = x.kind || "like", cat = x.cat || "food";
   openSheet(cur ? "취향 고치기" : "취향 기록하기", `
@@ -2798,6 +2819,7 @@ const kstMidnight = d => { const [y, m, dd] = d.split("-").map(Number); return D
 const capList = () => entries(S.capsules).map(([id, x]) => ({ ...x, id })).sort((a, b) => a.openDate.localeCompare(b.openDate));
 const capOpen = x => Date.now() >= (x.openAt || kstMidnight(x.openDate));
 function capsuleSheet(preset = {}) {
+  if (toDear("capsule")) return;
   const t = todayStr(), n = dayCount(), quick = [["한 달 뒤", addDays(t, 30)], ["100일 뒤", addDays(t, 100)], ["1년 뒤", addDays(t, 365)]];
   const nxt = upcomingAnniv(3).filter(a => a.date > t).map(a => [`${a.emoji} ${a.title}`, a.date]);
   openSheet("⏳ 타임캡슐 묻기", `
@@ -2880,7 +2902,7 @@ function renderDiary(head = "") {
     ${head}
     ${capsuleSection()}
     ${thanksCard()}
-    ${mineToday ? "" : `<button class="card diary-cta" data-act="diary">${ic("edit")}<span><b>오늘 일기 쓰기</b><span class="small">기분 하나, 한 줄이라도 좋아요</span></span>${ic("right")}</button>`}
+    ${mineToday || inDear() ? "" : `<button class="card diary-cta" data-act="diary">${ic("edit")}<span><b>오늘 일기 쓰기</b><span class="small">기분 하나, 한 줄이라도 좋아요</span></span>${ic("right")}</button>`}
     <div class="month-nav"><button class="arrow" data-act="dmonth" data-v="-1" aria-label="지난달">${ic("left")}</button><span class="mn-label">${x.getFullYear()}년 ${x.getMonth() + 1}월</span>
       <button class="arrow" data-act="dmonth" data-v="1" aria-label="다음 달" ${canNext ? "" : "disabled"}>${ic("right")}</button></div>
     ${diaryCalendar(m)}
@@ -3260,6 +3282,11 @@ function pledgeCard(x) {
   </article>`;
 }
 function pledgeSection() {
+  if (inDear()) {
+    const v = pledgeList().filter(x => x.voices);
+    return `<h2 class="h2">🤝 다짐</h2><button class="card diary-cta" data-act="dear" data-v="promise">🤝<span><b>다짐은 Dear, 2027에서 체크해요</b><span class="small">약속과 지킨 기록을 그곳에 모아요</span></span>${ic("right")}</button>
+      ${v.map(x => `<article class="card pledge"><h3 class="pl-title">${esc(x.title)}</h3><div class="pv">${["a", "b"].filter(s => x.voices[s]).map(s => `<div class="pv-row ${s}"><span class="ava ${s}">${esc(prof(s).avatar)}</span><button class="btn sm pv-play" data-act="pledge-play" data-id="${x.id}" data-slot="${s}">▶ ${esc(prof(s).name)}의 다짐 <small>${fmtSec(x.voices[s].dur || 0)}</small></button></div>`).join("")}</div></article>`).join("")}`;
+  }
   const rank = x => (!x.owner || x.owner === "both" ? 0 : x.owner === S.me ? 1 : 2);
   const list = pledgeList().sort((a, b) => rank(a) - rank(b) || (a.at || 0) - (b.at || 0));
   return `<h2 class="h2">🤝 다짐 <span class="count">${list.length}</span><button class="link tg-add" data-act="pledge-new">${ic("plus", "sm")}다짐 만들기</button></h2>
@@ -3267,6 +3294,7 @@ function pledgeSection() {
       : `<button class="card diary-cta" data-act="pledge-new">🤝<span><b>우리의 다짐 만들기</b><span class="small">둘이 함께 지킬 약속이나 나만의 다짐을 적고, 목소리로 녹음해 두세요</span></span>${ic("right")}</button>`}`;
 }
 function pledgeSheet(id) {
+  if (toDear("promise")) return;
   const x = id ? findPledge(id) : null, items = x ? pledgeItems(x) : [{ text: "" }, { text: "" }, { text: "" }];
   const ideas = ["서운한 건 그날 말하기", "하루 한 번 고맙다고 말하기", "다툴 때 목소리 높이지 않기", "자기 전 10분 대화하기", "약속 시간 지키기"];
   const row = (t = "", k = "") => `<div class="pl-edit-row" data-k="${esc(k)}"><input class="input" maxlength="60" value="${esc(t)}" placeholder="예: 서운한 건 그날 말하기" aria-label="지킬 항목"><button type="button" class="x" data-rm aria-label="항목 지우기">${ic("x")}</button></div>`;
@@ -3340,6 +3368,7 @@ function pledgeSheet(id) {
   });
 }
 async function togglePledge(id, itemId) {
+  if (toDear("promise")) return;
   const x = findPledge(id); if (!x) return;
   const key = pledgeKey(x), on = pledgeChecked(x, key, S.me, itemId);
   const ok = await save(() => store.set(`${plBase(x)}pledgeChecks/${id}/${key}/${S.me}/${itemId}`, on ? null : true));
@@ -3453,6 +3482,7 @@ document.addEventListener("click", async e => {
     case "seen": save(() => store.update(`slots/${S.me}`, { lastSeen: Date.now() })); break;
     case "note": noteSheet(); break;
     case "diary": diarySheet(); break;
+    case "dear": toDear(v); break;
     case "celebrate": { const a = annivBetween(todayStr(), todayStr())[0]; if (a) showCelebration(a); break; }
     case "sseg": S.shareSeg = v; render(); break;
     case "like-new": likeSheet(null, { kind: b.dataset.kind, about: b.dataset.about }); break;
