@@ -1130,7 +1130,8 @@ function goalList() {
   for (const [id, g] of entries(S.goals)) out.push({ ...g, id, src: "shared", shared: true, logs: S.logs[id] || {} });
   return out.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 }
-const canEditGoal = g => g.src === "priv" || g.owner === S.me || g.owner === "both";
+const canEditGoal = g => !inDear() && myGoal(g);
+const myGoal = g => g.src === "priv" || g.owner === S.me || g.owner === "both";
 const pendingCount = () => entries(S.plans).filter(([, p]) => p.status === "proposed" && p.proposer !== S.me).length;
 
 /* ========== 7. 렌더링 ========== */
@@ -1142,7 +1143,7 @@ function render() {
   if (!S.mode) { app.innerHTML = renderStart(); afterStart(); $("#fab-slot")?.remove(); return; }
   const y = window.scrollY;
   const screens = { today: renderToday, schedule: renderSchedule, goals: renderGoals, share: renderShare };
-  const fabLabel = { today: "일정 추가", schedule: "일정 추가", goals: "목표 추가", share: { diary: myDiary(todayStr()) ? "오늘 일기 고치기" : "일기 쓰기", qt: "큐티 쓰기", book: "독서 기록", likes: "취향 기록" }[S.shareSeg || "diary"] }[S.tab] + (S.tab === "share" && inDear() ? " (Dear)" : "");
+  const fabLabel = { today: "일정 추가", schedule: "일정 추가", goals: inDear() ? "체크 · 목표 (Dear)" : "목표 추가", share: { diary: myDiary(todayStr()) ? "오늘 일기 고치기" : "일기 쓰기", qt: "큐티 쓰기", book: "독서 기록", likes: "취향 기록" }[S.shareSeg || "diary"] }[S.tab] + (S.tab === "share" && inDear() ? " (Dear)" : "");
   const pc = pendingCount(), rc = S.mode ? REC_SECS.reduce((n, x) => n + (S.tab === "share" && (S.shareSeg || "diary") === x ? 0 : newCount(x)), 0) : 0;
   app.innerHTML = `
     <header class="top"><div class="top-in">
@@ -1545,7 +1546,7 @@ function checkCard(g) {
     ${partnerNote}
     <button class="btn ghost sm block" data-act="check-hist" data-src="${g.src}" data-id="${g.id}">${ic("cal", "sm")}지난 기록 보기${edit ? "·수정" : ""}</button>
     ${edit ? (sched || st.mine ? `<button class="btn block ${st.mine ? "ck-done" : "primary"}" data-act="check" data-src="${g.src}" data-id="${g.id}" data-d="${t}">${st.mine ? `${ic("check")}오늘 완료! (누르면 취소)` : `${ic("check")}오늘 체크하기`}</button>` : `<div class="small">오늘은 체크하는 날이 아니에요.</div>`)
-      : `<div class="small">${ic("eye", "sm")} ${esc(prof(g.owner).name)}님이 공유한 목표예요. 보기만 할 수 있어요.</div>`}
+      : `${inDear() ? "" : `<div class="small">${ic("eye", "sm")} ${esc(prof(g.owner).name)}님이 공유한 목표예요. 보기만 할 수 있어요.</div>`}`}
   </article>`;
 }
 
@@ -1572,7 +1573,7 @@ function goalCard(g) {
     <div class="weeks4" aria-label="${per === "month" ? "최근 4달" : "최근 4주"} 합계">
       ${summary.map((w, i) => `<div class="${i === 3 ? "cur" : ""}">${w.label}<b>${w.v}${esc(unit)}</b></div>`).join("")}
     </div>
-    ${edit ? `<div class="actions"><button class="btn primary" data-act="log" data-src="${g.src}" data-id="${g.id}">${ic("plus")}기록 추가</button><button class="btn ghost" data-act="log" data-src="${g.src}" data-id="${g.id}" data-d="${addDays(t, -1)}">${ic("edit", "sm")}기록 수정</button></div>` : `<div class="small">${ic("eye", "sm")} ${esc(prof(g.owner).name)}님이 공유한 목표예요. 보기만 할 수 있어요.</div>`}
+    ${edit ? `<div class="actions"><button class="btn primary" data-act="log" data-src="${g.src}" data-id="${g.id}">${ic("plus")}기록 추가</button><button class="btn ghost" data-act="log" data-src="${g.src}" data-id="${g.id}" data-d="${addDays(t, -1)}">${ic("edit", "sm")}기록 수정</button></div>` : `${inDear() ? "" : `<div class="small">${ic("eye", "sm")} ${esc(prof(g.owner).name)}님이 공유한 목표예요. 보기만 할 수 있어요.</div>`}`}
   </article>`;
 }
 
@@ -1589,10 +1590,11 @@ function renderGoals() {
     <div class="screen-head"><div><div class="eyebrow">습관과 목표</div><h1 class="big-date">꾸준히, 따로 또 같이</h1></div></div>
     ${pledgeSection()}
     <h2 class="h2">🎯 목표</h2>
+    ${inDear() ? `<button class="card diary-cta" data-act="dear" data-v="aim">${ic("target")}<span><b>체크와 목표는 Dear, 2027에서 해요</b><span class="small">여기서는 지난 기록을 볼 수 있어요. 누르면 해당 페이지가 열려요</span></span>${ic("right")}</button>` : ""}
     <div class="chips" role="group" aria-label="목표 기간">
       ${[["all", "전체"], ["check", "✅ 매일 체크"], ["day", "일간"], ["week", "주간"], ["month", "월간"]].map(([k, l]) => `<button class="chip" data-act="gfilter" data-v="${k}" aria-pressed="${f === k}">${l} <small>${cnt(k)}</small></button>`).join("")}
     </div>
-    ${sec(`${esc(prof(S.me).avatar)} 내 목표`, mine, "이 종류의 목표가 아직 없어요. 아래 <b>목표 추가</b>로 시작해 보세요.")}
+    ${sec(`${esc(prof(S.me).avatar)} 내 목표`, mine, `이 종류의 목표가 아직 없어요. ${inDear() ? "" : "아래 <b>목표 추가</b>로 시작해 보세요."}`)}
     ${sec("💞 함께하는 목표", both, "둘이 함께할 목표를 만들어 보세요.")}
     ${sec(`${esc(prof(P()).avatar)} ${esc(prof(P()).name)}님의 목표`, theirs, `${esc(prof(P()).name)}님이 공유한 목표가 아직 없어요.`)}
     ${archivedSection(archived)}`;
@@ -1600,6 +1602,7 @@ function renderGoals() {
 
 /* 오늘 화면용: 오늘 체크할 목표 */
 function todayChecks() {
+  if (inDear()) return `<button class="card diary-cta" data-act="dear" data-v="home">${ic("check")}<span><b>오늘의 체크</b><span class="small">Dear, 2027에서 체크하고 연속 기록을 봐요</span></span>${ic("right")}</button>`;
   const t = todayStr();
   const list = goalList().filter(g => !g.archived && isCheck(g) && canEditGoal(g) && checkDays(g).includes(parseD(t).getDay()));
   if (!list.length) return "";
@@ -2089,6 +2092,7 @@ function annivSheet() {
 }
 
 function goalSheet(g) {
+  if (toDear("aim")) return;
   const isNew = !g;
   const kind = g?.kind || "check", owner = g ? (g.owner === "both" ? "both" : "me") : "me";
   const per = g ? goalPer(g) : "day", days = g?.days?.length ? g.days : [0, 1, 2, 3, 4, 5, 6];
@@ -2187,6 +2191,7 @@ function goalSheet(g) {
 }
 
 function logSheet(g, presetDate) {
+  if (toDear("aim")) return;
   const unit = g.unit || "";
   const quick = { km: [3, 5, 7, 10], 분: [10, 20, 30, 60], 쪽: [10, 20, 30, 50], 회: [1] }[unit] || [1, 5, 10];
   const lp = goalLogPath(g);
@@ -2281,7 +2286,7 @@ function checkHistorySheet(g, month) {
 }
 
 /* ========== Dear, 2027과 역할 나누기 ==========
-   글로 남기는 기록(일기·감사·큐티·독서·취향·타임캡슐·다짐)은 Dear, 2027에서 쓰고, 여기서는 지난 기록을 봅니다.
+   글로 남기는 기록(일기·감사·큐티·독서·취향·타임캡슐·다짐)과 체크·목표는 Dear, 2027에서 쓰고, 여기서는 지난 기록을 봅니다.
    예전처럼 이 앱에서 쓰려면 WRITE_IN_DEAR를 false로 바꾸세요. 기록은 지우지 않습니다. */
 const WRITE_IN_DEAR = true;
 const DEAR_URL = "https://dear-2027-20026.web.app/";
@@ -3143,7 +3148,7 @@ function notifySection() {
       : `<div class="note">${ic("info", "sm")}<span>${esc(st.msg)}</span></div>`}
     ${sw("partner", `${esc(prof(P()).name)}님 소식`, "일정·계획·기록·반응을 바꾸면 알려줘요")}
     ${sw("before", "일정 시작 전", "내 일정과 함께하는 일정이 20분 안에 시작하면 알려줘요")}
-    ${sw("check", "저녁 9시 체크 알림", "오늘 체크 안 한 목표가 있으면 알려줘요")}
+    ${sw("check", "저녁 9시 체크 알림", WRITE_IN_DEAR ? "매일 저녁 Dear, 2027에서 체크하도록 알려줘요" : "오늘 체크 안 한 목표가 있으면 알려줘요")}
   </div>`;
 }
 function bindNotify(root) {

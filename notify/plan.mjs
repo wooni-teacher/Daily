@@ -32,6 +32,8 @@ const isDone = (e, d) => (e.repeat && e.repeat.freq && e.repeat.freq !== "none" 
 
 export const DEFAULT_NOTIFY = { partner: true, before: true, check: true };
 export const REMIND_WINDOW = 25;   // 시작 25분 전부터 (GitHub 실행이 늦어질 수 있어 여유를 둠)
+// index.html의 WRITE_IN_DEAR와 같은 값으로 맞춰 주세요.
+export const WRITE_IN_DEAR = true, DEAR_URL = "https://dear-2027-20026.web.app/";
 export const CHECK_AT = 21 * 60;   // 저녁 9시
 
 /**
@@ -88,6 +90,12 @@ export function planCouple(c, nowMs) {
       if (!hasSlot(s) || st.checkDay[s] === today) continue;
       st.checkDay[s] = today;
       if (!pref(s).check) continue;
+      // 체크는 Dear, 2027에서 하므로 했는지는 알 수 없어요. 체크 목표를 써 온 사람에게 하루 한 번 알려만 줍니다.
+      if (WRITE_IN_DEAR) {
+        const used = [...ent(c.private?.[s]?.goals), ...ent(c.goals).filter(([, g]) => g.owner === s || g.owner === "both")].some(([, g]) => g.kind === "check");
+        if (used) sends.push({ slot: s, title: "오늘의 체크, 하셨나요?", body: "Dear, 2027에서 오늘 한 일을 체크해 보세요. 이미 했다면 오늘도 수고했어요.", tag: "check-" + today, url: DEAR_URL + "#home" });
+        continue;
+      }
       const goals = [
         ...ent(c.private?.[s]?.goals).map(([id, g]) => ({ g, logs: c.private?.[s]?.logs?.[id] })),
         ...ent(c.goals).filter(([, g]) => g.owner === s || g.owner === "both").map(([id, g]) => ({ g, logs: c.logs?.[id] }))

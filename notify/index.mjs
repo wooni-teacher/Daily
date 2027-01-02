@@ -41,7 +41,7 @@ for (const [code, c] of Object.entries(couples)) {
     if (!toks.length) continue;
     const res = await admin.messaging().sendEachForMulticast({
       tokens: toks.map(t => t.token),
-      data: { title: m.title, body: m.body, tag: m.tag || "", url: "./" },
+      data: { title: m.title, body: m.body, tag: m.tag || "", url: m.url || "./" },
       webpush: { headers: { Urgency: "high", TTL: "3600" } }
     });
     total += res.successCount;

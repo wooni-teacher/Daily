@@ -34,6 +34,7 @@ self.addEventListener("push", e => {
 self.addEventListener("notificationclick", e => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || "./", self.registration.scope).href;
+  if (!url.startsWith(self.registration.scope)) return e.waitUntil(self.clients.openWindow(url));
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(cs => {
     const c = cs.find(x => x.url.startsWith(self.registration.scope));
     return c ? c.focus() : self.clients.openWindow(url);
